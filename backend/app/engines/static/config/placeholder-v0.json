@@ -1,0 +1,24 @@
+{
+  "version": "placeholder-v0",
+  "label": "PLACEHOLDER weights and thresholds. Not calibrated. To be replaced by the Data Science workstream via a new versioned file.",
+  "score_max": 100,
+  "confidence_factor": {
+    "low": 0.5,
+    "medium": 0.8,
+    "high": 1.0
+  },
+  "module_weight": {
+    "capa": 0.5
+  },
+  "default_module_weight": 1.0,
+  "group_caps": {
+    "packing": 20
+  },
+  "technique_cap": 30,
+  "untagged_module_cap": 40,
+  "mitigation_cap": 20,
+  "thresholds": {
+    "suspicious": 25,
+    "malicious_leaning": 60
+  }
+}

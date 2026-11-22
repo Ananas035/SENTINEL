@@ -1,0 +1,143 @@
+"""Creates analysis runs: validates upload and options, stores the sample, queues the run, composes API responses."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import ValidationError
+
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.jobs.runner import JobRunner
+from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.result_repository import ResultRepository
+from app.repositories.sample_repository import SampleRepository
+from app.schemas.common import AnalysisMode, AnalysisStatus, FileType
+from app.schemas.options import DynamicOptions, StaticOptions
+from app.services.sample_storage_service import SampleStorage
+from app.utils.filenames import safe_display_name
+
+
+class AnalysisService:
+    def __init__(
+        self,
+        settings: Settings,
+        analyses: AnalysisRepository,
+        samples: SampleRepository,
+        results: ResultRepository,
+        storage: SampleStorage,
+        runner: JobRunner,
+    ) -> None:
+        self._settings = settings
+        self._analyses = analyses
+        self._samples = samples
+        self._results = results
+        self._storage = storage
+        self._runner = runner
+
+    # ------------------------------------------------------------------ options
+    def parse_options(self, mode: AnalysisMode, raw: str | None) -> dict[str, Any]:
+        try:
+            payload = json.loads(raw) if raw else {}
+            if not isinstance(payload, dict):
+                raise ValueError("options must be a JSON object")
+            if mode is AnalysisMode.STATIC:
+                return StaticOptions(**payload).model_dump()
+            parsed = DynamicOptions(**payload)
+        except (ValueError, ValidationError) as exc:
+            raise AppError("invalid_options", 422, str(exc).splitlines()[0][:300]) from None
+
+        dyn = self._settings.dynamic
+        if parsed.execution_profile not in dyn.profiles:
+            raise AppError(
+                "profile_unavailable", 422, f"Execution profile '{parsed.execution_profile}' is not enabled"
+            )
+        seconds = parsed.observation_seconds or dyn.observation_seconds_default
+        if not dyn.observation_seconds_min <= seconds <= dyn.observation_seconds_max:
+            raise AppError(
+                "invalid_options",
+                422,
+                f"observation_seconds must be between {dyn.observation_seconds_min} and {dyn.observation_seconds_max}",
+            )
+        return {**parsed.model_dump(), "observation_seconds": seconds}
+
+    # ------------------------------------------------------------------- create
+    async def create(self, *, owner_id: str, mode: AnalysisMode, raw_options: str | None, upload) -> dict:
+        options = self.parse_options(mode, raw_options)  # validate before touching the file
+
+        received = await self._storage.receive(upload)
+        try:
+            ident = received.identification
+            allowed = self._settings.storage.allowed_types
+            if ident is None or ident.file_type.value.lower() not in allowed:
+                label = ", ".join(sorted(t.upper() for t in allowed))
+                raise AppError("unsupported_file_type", 415, f"Accepted file types: {label}")
+            if mode is AnalysisMode.DYNAMIC and ident.file_type is not FileType.PE:
+                raise AppError(
+                    "unsupported_file_type", 415, "Dynamic analysis currently supports Windows PE files only"
+                )
+            path = self._storage.commit(received)
+        except BaseException:
+            self._storage.discard(received)
+            raise
+
+        sample = await self._samples.upsert(
+            hashes=received.hashes, size=received.size, file_type=ident.file_type.value
+        )
+        analysis_id = str(uuid.uuid4())
+        await self._analyses.create(
+            {
+                "analysis_id": analysis_id,
+                "owner_id": owner_id,
+                "sample_id": sample["sha256"],
+                "mode": mode.value,
+                "options": options,
+                "original_filename": safe_display_name(getattr(upload, "filename", None)),
+                "size": received.size,
+                "file_type": ident.file_type.value,
+                "hashes": received.hashes,
+                "storage_path": str(path),
+                "status": AnalysisStatus.QUEUED.value,
+                "stage": "queued",
+                "error": None,
+                "created_at": datetime.now(UTC),
+                "started_at": None,
+                "completed_at": None,
+            }
+        )
+        self._runner.submit(analysis_id)
+        return {
+            "analysis_id": analysis_id,
+            "status": AnalysisStatus.QUEUED,
+            "mode": mode,
+            "sample_id": sample["sha256"],
+        }
+
+    # --------------------------------------------------------------------- read
+    async def list(self, owner_id: str, limit: int) -> list[dict]:
+        return await self._analyses.list_for_owner(owner_id, limit)
+
+    async def get(self, analysis_id: str, owner_id: str) -> dict:
+        doc = await self._analyses.get_for_owner(analysis_id, owner_id)
+        if doc is None:  # 404 (not 403) so IDs of other users' runs aren't confirmable
+            raise AppError("not_found", 404)
+        doc["static_result"] = await self._results.latest_static(analysis_id)
+        doc["dynamic_result"] = await self._results.latest_dynamic(analysis_id)
+        doc["report"] = await self._results.latest_report(analysis_id)
+        return doc
+
+    async def get_report(self, analysis_id: str, owner_id: str) -> dict:
+        doc = await self._analyses.get_for_owner(analysis_id, owner_id)
+        if doc is None:
+            raise AppError("not_found", 404)
+        report = await self._results.latest_report(analysis_id)
+        if report is None:
+            raise AppError(
+                "report_not_ready",
+                409,
+                doc.get("error") or f"status={doc['status']} stage={doc['stage']}",
+            )
+        return report

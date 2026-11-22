@@ -1,0 +1,80 @@
+// Dynamic verdict banner with run facts, hashes and verdict reasons.
+import { Activity, Clock, Cpu, MonitorCog, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
+import { Badge, CopyButton } from '../../../components/ui.jsx';
+import { formatDuration, titleCase, TONE, truncateMiddle } from '../../../lib/format.js';
+import { DYNAMIC_VERDICT_UI, runSeconds } from '../dynamicMeta.js';
+
+const ICON = { danger: ShieldAlert, warn: ShieldAlert, safe: ShieldCheck, muted: ShieldQuestion };
+
+function Chip({ icon: Icon, children }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 py-1 text-xs text-slate-200">
+      <Icon className="h-3.5 w-3.5 text-slate-400" />
+      {children}
+    </span>
+  );
+}
+
+export default function VerdictHeader({ analysis }) {
+  const result = analysis.dynamic_result;
+  const ui = DYNAMIC_VERDICT_UI[result.dynamic_verdict] || DYNAMIC_VERDICT_UI.inconclusive;
+  const tone = TONE[ui.tone];
+  const Icon = ICON[ui.tone];
+  const seconds = runSeconds(result);
+  const env = result.environment || {};
+
+  return (
+    <section className={`card overflow-hidden border ${tone.border}`}>
+      <div className="flex">
+        <div className={`flex w-24 shrink-0 items-center justify-center ${tone.bg} sm:w-32`}>
+          <Icon className={`h-10 w-10 sm:h-12 sm:w-12 ${tone.text}`} />
+        </div>
+        <div className={`min-w-0 flex-1 bg-gradient-to-r ${tone.gradient} p-5 sm:p-6`}>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Dynamic verdict</p>
+              <h1 className={`text-2xl font-semibold tracking-tight sm:text-3xl ${tone.text}`}>{ui.headline}</h1>
+              <p className="mt-1 truncate text-sm text-slate-300" title={analysis.original_filename}>
+                {analysis.original_filename}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge tone={result.cleanup_status === 'clean' ? 'safe' : 'danger'} dot>
+                VM {result.cleanup_status || 'unknown'}
+              </Badge>
+              <Badge tone={result.processing_status === 'complete' ? 'safe' : 'warn'} dot>
+                processing {result.processing_status || 'unknown'}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Chip icon={MonitorCog}>{titleCase(env.guest_os || 'windows')} guest</Chip>
+            <Chip icon={Activity}>{titleCase(analysis.options?.execution_profile || 'windows-auto')}</Chip>
+            <Chip icon={Clock}>{seconds != null ? formatDuration(seconds * 1000) : '—'} run</Chip>
+            <Chip icon={Cpu}>stop: {titleCase(result.stop_reason || 'unknown')}</Chip>
+          </div>
+
+          {result.verdict_reasons?.length ? (
+            <ul className="mt-4 space-y-1.5">
+              {result.verdict_reasons.map((r) => (
+                <li key={r.reason_code} className="text-sm text-slate-200">
+                  <span className="font-medium">{titleCase(r.reason_code)}</span>
+                  {r.text ? <span className="text-slate-400"> — {r.text}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-slate-400">
+            <span className="inline-flex items-center gap-1">
+              SHA-256 {truncateMiddle(analysis.hashes?.sha256 || '', 12, 8)}
+              <CopyButton value={analysis.hashes?.sha256 || ''} label="Copy SHA-256" />
+            </span>
+            <span>{analysis.analysis_id}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

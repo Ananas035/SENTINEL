@@ -1,0 +1,8539 @@
+{
+ "meta": {
+  "timestamp": "2026-11-21T02:27:03.678790",
+  "version": "10.0.0",
+  "sample": {
+   "md5": "07894acc08732f8b6adade78d3038376",
+   "sha1": "c6f8034e2e8183d35d3f2b035405294ee01fa273",
+   "sha256": "6b4195e640a85ac32eb6f9628822a622057df1e459df7c17a12f97aeabc9415b"
+  },
+  "flavor": "static",
+  "analysis": {
+   "format": "pe",
+   "arch": "i386",
+   "os": "windows",
+   "extractor": "VivisectFeatureExtractor",
+   "rules": [
+    "/home/claude/mandiant/capa-rules"
+   ]
+  }
+ },
+ "rules": {
+  "search for file via WinAPI": {
+   "meta": {
+    "name": "search for file via WinAPI",
+    "namespace": "host-interaction/file-system",
+    "authors": [
+     "@w3lld1"
+    ],
+    "scopes": {
+     "static": "instruction",
+     "dynamic": "call"
+    },
+    "attack": [
+     {
+      "parts": [
+       "Discovery",
+       "File and Directory Discovery"
+      ],
+      "tactic": "Discovery",
+      "technique": "File and Directory Discovery",
+      "subtechnique": "",
+      "id": "T1083"
+     }
+    ],
+    "mbc": [],
+    "references": [],
+    "examples": [],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4199194
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SearchPath"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4199194
+         }
+        ],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4199277
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SearchPath"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4199277
+         }
+        ],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "create process on Windows": {
+   "meta": {
+    "name": "create process on Windows",
+    "namespace": "host-interaction/process/create",
+    "authors": [
+     "moritz.raabe@mandiant.com"
+    ],
+    "scopes": {
+     "static": "instruction",
+     "dynamic": "call"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Process",
+       "Create Process"
+      ],
+      "objective": "Process",
+      "behavior": "Create Process",
+      "method": "",
+      "id": "C0017"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "9324D1A8AE37A36AE560C37448C9705A:0x406DB0",
+     "Practical Malware Analysis Lab 01-04.exe_:0x4011FC"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4200331
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "os",
+          "os": "windows"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "no address"
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "or"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "WinExec"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "CreateProcess"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4200331
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "ShellExecute"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "ShellExecuteEx"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "CreateProcessAsUser"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "CreateProcessWithLogon"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "CreateProcessWithToken"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "CreateProcessInternal"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "NtCreateUserProcess"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "NtCreateProcess"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "NtCreateProcessEx"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "ZwCreateProcess"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "ZwCreateProcessEx"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "ZwCreateUserProcess"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "RtlCreateUserProcess"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "link function at runtime on Windows": {
+   "meta": {
+    "name": "link function at runtime on Windows",
+    "namespace": "linking/runtime-linking",
+    "authors": [
+     "moritz.raabe@mandiant.com",
+     "mehunhoff@google.com"
+    ],
+    "scopes": {
+     "static": "instruction",
+     "dynamic": "call"
+    },
+    "attack": [
+     {
+      "parts": [
+       "Execution",
+       "Shared Modules"
+      ],
+      "tactic": "Execution",
+      "technique": "Shared Modules",
+      "subtechnique": "",
+      "id": "T1129"
+     }
+    ],
+    "mbc": [],
+    "references": [],
+    "examples": [
+     "9324D1A8AE37A36AE560C37448C9705A:0x404130",
+     "Practical Malware Analysis Lab 01-04.exe_:0x401350"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4218713
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "os",
+          "os": "windows"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "no address"
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "or"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "GetProcAddress"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4218713
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "LdrGetProcedureAddress"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "LdrGetProcedureAddressEx"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "LdrGetProcedureAddressForCaller"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "MmGetSystemRoutineAddress"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4218726
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "os",
+          "os": "windows"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "no address"
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "or"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "GetProcAddress"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4218726
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "LdrGetProcedureAddress"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "LdrGetProcedureAddressEx"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "LdrGetProcedureAddressForCaller"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "MmGetSystemRoutineAddress"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "calculate modulo 256 via x86 assembly": {
+   "meta": {
+    "name": "calculate modulo 256 via x86 assembly",
+    "authors": [
+     "moritz.raabe@mandiant.com"
+    ],
+    "scopes": {
+     "static": "instruction"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Data",
+       "Modulo"
+      ],
+      "objective": "Data",
+      "behavior": "Modulo",
+      "method": "",
+      "id": "C0058"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "9324D1A8AE37A36AE560C37448C9705A:0x4049A9"
+    ],
+    "description": "",
+    "lib": true,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4221024
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "or"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "arch",
+            "arch": "i386"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "no address"
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "arch",
+            "arch": "amd64"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "mnemonic",
+          "mnemonic": "and"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4221024
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "or"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "number",
+            "number": 2147483903
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "number",
+            "number": 255
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4221024
+           }
+          ],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4223366
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "or"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "arch",
+            "arch": "i386"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "no address"
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "arch",
+            "arch": "amd64"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "mnemonic",
+          "mnemonic": "and"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4223366
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "or"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "number",
+            "number": 2147483903
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "number",
+            "number": 255
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4223366
+           }
+          ],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "create or open file": {
+   "meta": {
+    "name": "create or open file",
+    "authors": [
+     "michael.hunhoff@mandiant.com",
+     "joakim@intezer.com"
+    ],
+    "scopes": {
+     "static": "instruction",
+     "dynamic": "call"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "File System",
+       "Create File"
+      ],
+      "objective": "File System",
+      "behavior": "Create File",
+      "method": "",
+      "id": "C0016"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "B5F85C26D7AA5A1FB4AF5821B6B5AB9B:0x401D7E"
+    ],
+    "description": "",
+    "lib": true,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4235433
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "CreateFile"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4235433
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "CreateFileEx"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "IoCreateFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "IoCreateFileEx"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "ZwOpenFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "ZwCreateFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "NtOpenFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "NtCreateFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "LZCreateFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "LZOpenFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "fopen"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "fopen64"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "fdopen"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "freopen"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "open"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "openat"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4235490
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "CreateFile"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4235490
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "CreateFileEx"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "IoCreateFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "IoCreateFileEx"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "ZwOpenFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "ZwCreateFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "NtOpenFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "NtCreateFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "LZCreateFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "LZOpenFile"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "fopen"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "fopen64"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "fdopen"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "freopen"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "open"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "openat"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "delay execution": {
+   "meta": {
+    "name": "delay execution",
+    "authors": [
+     "michael.hunhoff@mandiant.com",
+     "@ramen0x3f"
+    ],
+    "scopes": {
+     "static": "basic block",
+     "dynamic": "call"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Anti-Behavioral Analysis",
+       "Dynamic Analysis Evasion",
+       "Delayed Execution"
+      ],
+      "objective": "Anti-Behavioral Analysis",
+      "behavior": "Dynamic Analysis Evasion",
+      "method": "Delayed Execution",
+      "id": "B0003.003"
+     }
+    ],
+    "references": [
+     "https://docs.microsoft.com/en-us/windows/win32/sync/wait-functions",
+     "https://github.com/LordNoteworthy/al-khaser/blob/master/al-khaser/TimingAttacks/timing.cpp"
+    ],
+    "examples": [
+     "al-khaser_x86.exe_:0x449770",
+     "B5F85C26D7AA5A1FB4AF5821B6B5AB9B:0x402FA6"
+    ],
+    "description": "",
+    "lib": true,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4200482
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "os",
+              "os": "linux"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "os",
+              "os": "android"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "sleep"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "usleep"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "os",
+            "os": "windows"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "no address"
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "Sleep"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "SleepEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitForSingleObject"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "SignalObjectAndWait"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitForSingleObjectEx"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4200529
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitForMultipleObjects"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitForMultipleObjectsEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "RegisterWaitForSingleObject"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitOnAddress"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "MsgWaitForMultipleObjects"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "MsgWaitForMultipleObjectsEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "NtDelayExecution"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "KeWaitForSingleObject"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "KeDelayExecutionThread"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4221151
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "os",
+              "os": "linux"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "os",
+              "os": "android"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "sleep"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "usleep"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "os",
+            "os": "windows"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "no address"
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "Sleep"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4221152
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "SleepEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitForSingleObject"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "SignalObjectAndWait"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitForSingleObjectEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitForMultipleObjects"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitForMultipleObjectsEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "RegisterWaitForSingleObject"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WaitOnAddress"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "MsgWaitForMultipleObjects"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "MsgWaitForMultipleObjectsEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "NtDelayExecution"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "KeWaitForSingleObject"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "KeDelayExecutionThread"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "terminate process": {
+   "meta": {
+    "name": "terminate process",
+    "namespace": "host-interaction/process/terminate",
+    "authors": [
+     "moritz.raabe@mandiant.com",
+     "mehunhoff@google.com",
+     "anushka.virgaonkar@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "span of calls"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Process",
+       "Terminate Process"
+      ],
+      "objective": "Process",
+      "behavior": "Terminate Process",
+      "method": "",
+      "id": "C0018"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "C91887D861D9BD4A5872249B641BC9F9:0x401A77",
+     "9B7CCAA2AE6A5B96E3110EBCBC4311F6:0x10010307"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4198400
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Diagnostics.Process::Kill"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Diagnostics.Process::WaitForExit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Diagnostics.Process::WaitForExitAsync"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::Exit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Windows.Forms.Application::Exit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "exit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "Exit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "RmShutdown"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "os",
+            "os": "linux"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "exit_group"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "optional"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "match",
+              "match": "open process"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "TerminateProcess"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "NtTerminateProcess"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ExitProcess"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4198488
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ZwTerminateProcess"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4198506
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Diagnostics.Process::Kill"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Diagnostics.Process::WaitForExit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Diagnostics.Process::WaitForExitAsync"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::Exit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Windows.Forms.Application::Exit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "exit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "Exit"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "RmShutdown"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "os",
+            "os": "linux"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "exit_group"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "optional"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "match",
+              "match": "open process"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "TerminateProcess"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "NtTerminateProcess"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ExitProcess"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4198594
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ZwTerminateProcess"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "contain loop": {
+   "meta": {
+    "name": "contain loop",
+    "authors": [
+     "moritz.raabe@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function"
+    },
+    "attack": [],
+    "mbc": [],
+    "references": [],
+    "examples": [
+     "08AC667C65D36D6542917655571E61C8:0x406EAA"
+    ],
+    "description": "",
+    "lib": true,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4198612
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "characteristic",
+          "characteristic": "loop"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4198612
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "characteristic",
+          "characteristic": "tight loop"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "characteristic",
+          "characteristic": "recursive call"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4198678
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "characteristic",
+          "characteristic": "loop"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4198678
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "characteristic",
+          "characteristic": "tight loop"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "characteristic",
+          "characteristic": "recursive call"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "get common file path": {
+   "meta": {
+    "name": "get common file path",
+    "namespace": "host-interaction/file-system",
+    "authors": [
+     "moritz.raabe@mandiant.com",
+     "michael.hunhoff@mandiant.com",
+     "anushka.virgaonkar@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "call"
+    },
+    "attack": [
+     {
+      "parts": [
+       "Discovery",
+       "File and Directory Discovery"
+      ],
+      "tactic": "Discovery",
+      "technique": "File and Directory Discovery",
+      "subtechnique": "",
+      "id": "T1083"
+     }
+    ],
+    "mbc": [
+     {
+      "parts": [
+       "Discovery",
+       "File and Directory Discovery"
+      ],
+      "objective": "Discovery",
+      "behavior": "File and Directory Discovery",
+      "method": "",
+      "id": "E1083"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "Practical Malware Analysis Lab 03-02.dll_:0x10003415",
+     "972B219F18379907A045431303F4DA7D:0x404887"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4199959
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetTempPath"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4200455
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetTempFileName"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetSystemDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetWindowsDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetSystemWow64Directory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetAllUsersProfileDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetAppContainerFolderPath"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetCurrentDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetDefaultUserProfileDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetProfilesDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetUserProfileDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SHGetFolderPathAndSubDir"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SHGetFolderPath"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SHGetFolderLocation"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SHGetKnownFolderPath"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SHGetSpecialFolderPath"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SHGetSpecialFolderLocation"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.IO.Directory::GetCurrentDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::GetFolderPath"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "property",
+          "access": "read",
+          "property": "System.Environment::SystemDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "property",
+          "access": "read",
+          "property": "System.Environment::CurrentDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "set current directory": {
+   "meta": {
+    "name": "set current directory",
+    "namespace": "host-interaction/file-system",
+    "authors": [
+     "michael.hunhoff@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "call"
+    },
+    "attack": [],
+    "mbc": [],
+    "references": [],
+    "examples": [],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4199959
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.IO.Directory::SetCurrentDirectory"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SetCurrentDirectory"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4200476
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "chdir"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "fchdir"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "accept command line arguments": {
+   "meta": {
+    "name": "accept command line arguments",
+    "namespace": "host-interaction/cli",
+    "authors": [
+     "moritz.raabe@mandiant.com",
+     "anushka.virgaonkar@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "call"
+    },
+    "attack": [
+     {
+      "parts": [
+       "Execution",
+       "Command and Scripting Interpreter"
+      ],
+      "tactic": "Execution",
+      "technique": "Command and Scripting Interpreter",
+      "subtechnique": "",
+      "id": "T1059"
+     }
+    ],
+    "mbc": [
+     {
+      "parts": [
+       "Execution",
+       "Command and Scripting Interpreter"
+      ],
+      "objective": "Execution",
+      "behavior": "Command and Scripting Interpreter",
+      "method": "",
+      "id": "E1059"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "e5369ac309f1be6d77afeeb3edab0ed8:0x402760"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4201038
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetCommandLine"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4201060
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "CommandLineToArgv"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::GetCommandLineArgs"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4201887
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetCommandLine"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4201060
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "CommandLineToArgv"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::GetCommandLineArgs"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "parse PE header": {
+   "meta": {
+    "name": "parse PE header",
+    "namespace": "load-code/pe",
+    "authors": [
+     "moritz.raabe@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function"
+    },
+    "attack": [
+     {
+      "parts": [
+       "Execution",
+       "Shared Modules"
+      ],
+      "tactic": "Execution",
+      "technique": "Shared Modules",
+      "subtechnique": "",
+      "id": "T1129"
+     }
+    ],
+    "mbc": [],
+    "references": [],
+    "examples": [
+     "9324D1A8AE37A36AE560C37448C9705A:0x403DD0"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4209641
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "os",
+          "os": "windows"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "no address"
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "mnemonic",
+            "mnemonic": "cmp"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4209345
+           },
+           {
+            "type": "absolute",
+            "value": 4209362
+           },
+           {
+            "type": "absolute",
+            "value": 4209302
+           },
+           {
+            "type": "absolute",
+            "value": 4209382
+           },
+           {
+            "type": "absolute",
+            "value": 4209371
+           },
+           {
+            "type": "absolute",
+            "value": 4209516
+           },
+           {
+            "type": "absolute",
+            "value": 4209326
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "number",
+              "number": 17744,
+              "description": "IMAGE_NT_SIGNATURE (PE)"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4209345
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and"
+             }
+            },
+            "children": [
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 80
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 69
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "number",
+              "number": 23117,
+              "description": "IMAGE_DOS_SIGNATURE (MZ)"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4209321
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and"
+             }
+            },
+            "children": [
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 77
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 90
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "optional"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "match",
+              "match": "parse PE header/9905465e091e4bb1add532bbd75211a3"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and"
+             }
+            },
+            "children": [
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "operand offset",
+                "index": 1,
+                "operand_offset": 60,
+                "description": "IMAGE_DOS_HEADER.e_lfanew"
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": false,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "statement",
+                 "statement": {
+                  "type": "and"
+                 }
+                },
+                "children": [
+                 {
+                  "success": true,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "arch",
+                    "arch": "i386"
+                   }
+                  },
+                  "children": [],
+                  "locations": [
+                   {
+                    "type": "no address"
+                   }
+                  ],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 80,
+                    "description": "IMAGE_NT_HEADERS.OptionalHeader.SizeOfImage"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 52,
+                    "description": "IMAGE_NT_HEADERS.OptionalHeader.ImageBase"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 }
+                ],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "statement",
+                 "statement": {
+                  "type": "and"
+                 }
+                },
+                "children": [
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "arch",
+                    "arch": "amd64"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 80,
+                    "description": "IMAGE_NT_HEADERS64.OptionalHeader.SizeOfImage"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 48,
+                    "description": "IMAGE_NT_HEADERS64.OptionalHeader.ImageBase"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 }
+                ],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4236992
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "os",
+          "os": "windows"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "no address"
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "mnemonic",
+            "mnemonic": "cmp"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4237034
+           },
+           {
+            "type": "absolute",
+            "value": 4237019
+           },
+           {
+            "type": "absolute",
+            "value": 4237005
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "number",
+              "number": 17744,
+              "description": "IMAGE_NT_SIGNATURE (PE)"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4237019
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and"
+             }
+            },
+            "children": [
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 80
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 69
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "number",
+              "number": 23117,
+              "description": "IMAGE_DOS_SIGNATURE (MZ)"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4237000
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and"
+             }
+            },
+            "children": [
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 77
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 90
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "optional"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "match",
+              "match": "parse PE header/9905465e091e4bb1add532bbd75211a3"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and"
+             }
+            },
+            "children": [
+             {
+              "success": true,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "operand offset",
+                "index": 1,
+                "operand_offset": 60,
+                "description": "IMAGE_DOS_HEADER.e_lfanew"
+               }
+              },
+              "children": [],
+              "locations": [
+               {
+                "type": "absolute",
+                "value": 4237014
+               }
+              ],
+              "captures": {}
+             },
+             {
+              "success": false,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "statement",
+                 "statement": {
+                  "type": "and"
+                 }
+                },
+                "children": [
+                 {
+                  "success": true,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "arch",
+                    "arch": "i386"
+                   }
+                  },
+                  "children": [],
+                  "locations": [
+                   {
+                    "type": "no address"
+                   }
+                  ],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 80,
+                    "description": "IMAGE_NT_HEADERS.OptionalHeader.SizeOfImage"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 52,
+                    "description": "IMAGE_NT_HEADERS.OptionalHeader.ImageBase"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 }
+                ],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "statement",
+                 "statement": {
+                  "type": "and"
+                 }
+                },
+                "children": [
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "arch",
+                    "arch": "amd64"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 80,
+                    "description": "IMAGE_NT_HEADERS64.OptionalHeader.SizeOfImage"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 48,
+                    "description": "IMAGE_NT_HEADERS64.OptionalHeader.ImageBase"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 }
+                ],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "allocate thread local storage": {
+   "meta": {
+    "name": "allocate thread local storage",
+    "namespace": "host-interaction/thread/tls",
+    "authors": [
+     "michael.hunhoff@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "call"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Process",
+       "Allocate Thread Local Storage"
+      ],
+      "objective": "Process",
+      "behavior": "Allocate Thread Local Storage",
+      "method": "",
+      "id": "C0040"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "03B236B23B1EC37C663527C1F53AF3FE:0x18000ADF6"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4217919
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "TlsAlloc"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4217919
+         }
+        ],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4218671
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "TlsAlloc"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4218832
+         }
+        ],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "get thread local storage value": {
+   "meta": {
+    "name": "get thread local storage value",
+    "namespace": "host-interaction/process",
+    "authors": [
+     "michael.hunhoff@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "call"
+    },
+    "attack": [],
+    "mbc": [],
+    "references": [],
+    "examples": [],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4217928
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "TlsGetValue"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4217937
+         }
+        ],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "set thread local storage value": {
+   "meta": {
+    "name": "set thread local storage value",
+    "namespace": "host-interaction/thread/tls",
+    "authors": [
+     "michael.hunhoff@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "span of calls"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Process",
+       "Set Thread Local Storage Value"
+      ],
+      "objective": "Process",
+      "behavior": "Set Thread Local Storage Value",
+      "method": "",
+      "id": "C0041"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "03B236B23B1EC37C663527C1F53AF3FE:0x18000AE21"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4217928
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "TlsSetValue"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4217970
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "optional"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "match",
+            "match": "allocate thread local storage"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4218671
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "TlsSetValue"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4218859
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "optional"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "match",
+            "match": "allocate thread local storage"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "or"
+             }
+            },
+            "children": [
+             {
+              "success": true,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "api",
+                "api": "TlsAlloc"
+               }
+              },
+              "children": [],
+              "locations": [
+               {
+                "type": "absolute",
+                "value": 4218832
+               }
+              ],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4218671
+           }
+          ],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "write file on Windows": {
+   "meta": {
+    "name": "write file on Windows",
+    "namespace": "host-interaction/file-system/write",
+    "authors": [
+     "william.ballenthin@mandiant.com",
+     "anushka.virgaonkar@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "call"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "File System",
+       "Writes File"
+      ],
+      "objective": "File System",
+      "behavior": "Writes File",
+      "method": "",
+      "id": "C0052"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "Practical Malware Analysis Lab 01-04.exe_:0x4011FC",
+     "563653399B82CD443F120ECEFF836EA3678D4CF11D9B351BB737573C2D856299:0x1400025C4"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4219995
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "os",
+            "os": "windows"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "no address"
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "optional"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "match",
+              "match": "write file on Windows/84fc23273fd14415821cc6c86cf92cf3"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "match",
+              "match": "write file on Windows/946f2b9706974b71afe4c33e11e3c039"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WriteFile"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4220405
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WriteFileEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "NtWriteFile"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ZwWriteFile"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "_fwrite"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "fwrite"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4244193
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "os",
+            "os": "windows"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "no address"
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "optional"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "subscope",
+              "scope": "basic block"
+             }
+            },
+            "children": [
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4244641
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4244336
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4245332
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4244392
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4244597
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4245289
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4244915
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4244930
+                 },
+                 {
+                  "type": "absolute",
+                  "value": 4244933
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4245547
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4244985
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 1073741824,
+                  "description": "GENERIC_WRITE"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": true,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "number",
+                  "number": 2,
+                  "description": "FILE_WRITE_DATA"
+                 }
+                },
+                "children": [],
+                "locations": [
+                 {
+                  "type": "absolute",
+                  "value": 4244956
+                 }
+                ],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "feature",
+                 "feature": {
+                  "type": "match",
+                  "match": "create or open file"
+                 }
+                },
+                "children": [],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4244641
+             },
+             {
+              "type": "absolute",
+              "value": 4244293
+             },
+             {
+              "type": "absolute",
+              "value": 4245317
+             },
+             {
+              "type": "absolute",
+              "value": 4244392
+             },
+             {
+              "type": "absolute",
+              "value": 4244584
+             },
+             {
+              "type": "absolute",
+              "value": 4245289
+             },
+             {
+              "type": "absolute",
+              "value": 4244915
+             },
+             {
+              "type": "absolute",
+              "value": 4244919
+             },
+             {
+              "type": "absolute",
+              "value": 4245528
+             },
+             {
+              "type": "absolute",
+              "value": 4244985
+             },
+             {
+              "type": "absolute",
+              "value": 4244956
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "match",
+              "match": "write file on Windows/946f2b9706974b71afe4c33e11e3c039"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WriteFile"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4245233
+             },
+             {
+              "type": "absolute",
+              "value": 4244867
+             },
+             {
+              "type": "absolute",
+              "value": 4245795
+             },
+             {
+              "type": "absolute",
+              "value": 4244778
+             },
+             {
+              "type": "absolute",
+              "value": 4245451
+             },
+             {
+              "type": "absolute",
+              "value": 4245708
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "WriteFileEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "NtWriteFile"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ZwWriteFile"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "_fwrite"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "fwrite"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "read file on Windows": {
+   "meta": {
+    "name": "read file on Windows",
+    "namespace": "host-interaction/file-system/read",
+    "authors": [
+     "moritz.raabe@mandiant.com",
+     "anushka.virgaonkar@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "span of calls"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "File System",
+       "Read File"
+      ],
+      "objective": "File System",
+      "behavior": "Read File",
+      "method": "",
+      "id": "C0051"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "BFB9B5391A13D0AFD787E87AB90F14F5:0x1314567B"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4223666
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "and"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "os",
+            "os": "windows"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "no address"
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "optional"
+           }
+          },
+          "children": [
+           {
+            "success": false,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and"
+             }
+            },
+            "children": [
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 2147483648,
+                "description": "GENERIC_READ"
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "match",
+                "match": "create or open file"
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ReadFile"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4224898
+             },
+             {
+              "type": "absolute",
+              "value": 4224348
+             },
+             {
+              "type": "absolute",
+              "value": 4224166
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ReadFileEx"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "NtReadFile"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "ZwReadFile"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "LZRead"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "_read"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "api",
+              "api": "fread"
+             }
+            },
+            "children": [],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "query environment variable": {
+   "meta": {
+    "name": "query environment variable",
+    "namespace": "host-interaction/environment-variable",
+    "authors": [
+     "michael.hunhoff@mandiant.com",
+     "@_re_fox"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "call"
+    },
+    "attack": [
+     {
+      "parts": [
+       "Discovery",
+       "System Information Discovery"
+      ],
+      "tactic": "Discovery",
+      "technique": "System Information Discovery",
+      "subtechnique": "",
+      "id": "T1082"
+     }
+    ],
+    "mbc": [
+     {
+      "parts": [
+       "Discovery",
+       "System Information Discovery"
+      ],
+      "objective": "Discovery",
+      "behavior": "System Information Discovery",
+      "method": "",
+      "id": "E1082"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "Practical Malware Analysis Lab 14-02.exe_:0x401880",
+     "0761142efbda6c4b1e801223de723578:0x65483490"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4233108
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetEnvironmentVariable"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetEnvironmentStrings"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4233111
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "ExpandEnvironmentStrings"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "getenv"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::GetEnvironmentVariable"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::GetEnvironmentVariables"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::ExpandEnvironmentVariables"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ],
+    [
+     {
+      "type": "absolute",
+      "value": 4234472
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetEnvironmentVariable"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "GetEnvironmentStrings"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4234482
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "ExpandEnvironmentStrings"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "getenv"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::GetEnvironmentVariable"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::GetEnvironmentVariables"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::ExpandEnvironmentVariables"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "enumerate PE sections": {
+   "meta": {
+    "name": "enumerate PE sections",
+    "namespace": "load-code/pe",
+    "authors": [
+     "@Ana06",
+     "@mr-tz"
+    ],
+    "scopes": {
+     "static": "function"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Discovery",
+       "Code Discovery",
+       "Enumerate PE Sections"
+      ],
+      "objective": "Discovery",
+      "behavior": "Code Discovery",
+      "method": "Enumerate PE Sections",
+      "id": "B0046.001"
+     }
+    ],
+    "references": [
+     "https://0x00sec.org/t/reflective-dll-injection/3080",
+     "https://www.ired.team/offensive-security/code-injection-process-injection/reflective-dll-injection"
+    ],
+    "examples": [
+     "E4C33AC3638EEF68311F8AC0D72483C7:0x401510"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4237056
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "os",
+          "os": "windows"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "no address"
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "subscope",
+          "scope": "instruction"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "and"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "feature",
+             "feature": {
+              "type": "operand offset",
+              "index": 1,
+              "operand_offset": 6,
+              "description": "IMAGE_NT_HEADERS.FileHeader.NumberOfSections"
+             }
+            },
+            "children": [],
+            "locations": [
+             {
+              "type": "absolute",
+              "value": 4237075
+             }
+            ],
+            "captures": {}
+           },
+           {
+            "success": true,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "or"
+             }
+            },
+            "children": [
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "mnemonic",
+                "mnemonic": "mov"
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "mnemonic",
+                "mnemonic": "movzx"
+               }
+              },
+              "children": [],
+              "locations": [
+               {
+                "type": "absolute",
+                "value": 4237075
+               }
+              ],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4237075
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "subscope",
+          "scope": "basic block"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "statement",
+           "statement": {
+            "type": "or"
+           }
+          },
+          "children": [
+           {
+            "success": true,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and",
+              "description": "IMAGE_FIRST_SECTION(nt_header)"
+             }
+            },
+            "children": [
+             {
+              "success": true,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "subscope",
+                "scope": "instruction"
+               }
+              },
+              "children": [
+               {
+                "success": true,
+                "node": {
+                 "type": "statement",
+                 "statement": {
+                  "type": "and"
+                 }
+                },
+                "children": [
+                 {
+                  "success": true,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 20,
+                    "description": "IMAGE_NT_HEADERS.FileHeader.SizeOfOptionalHeader"
+                   }
+                  },
+                  "children": [],
+                  "locations": [
+                   {
+                    "type": "absolute",
+                    "value": 4237069
+                   }
+                  ],
+                  "captures": {}
+                 },
+                 {
+                  "success": true,
+                  "node": {
+                   "type": "statement",
+                   "statement": {
+                    "type": "or"
+                   }
+                  },
+                  "children": [
+                   {
+                    "success": false,
+                    "node": {
+                     "type": "feature",
+                     "feature": {
+                      "type": "mnemonic",
+                      "mnemonic": "add"
+                     }
+                    },
+                    "children": [],
+                    "locations": [],
+                    "captures": {}
+                   },
+                   {
+                    "success": false,
+                    "node": {
+                     "type": "feature",
+                     "feature": {
+                      "type": "mnemonic",
+                      "mnemonic": "mov"
+                     }
+                    },
+                    "children": [],
+                    "locations": [],
+                    "captures": {}
+                   },
+                   {
+                    "success": true,
+                    "node": {
+                     "type": "feature",
+                     "feature": {
+                      "type": "mnemonic",
+                      "mnemonic": "movzx"
+                     }
+                    },
+                    "children": [],
+                    "locations": [
+                     {
+                      "type": "absolute",
+                      "value": 4237069
+                     }
+                    ],
+                    "captures": {}
+                   }
+                  ],
+                  "locations": [],
+                  "captures": {}
+                 }
+                ],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [
+               {
+                "type": "absolute",
+                "value": 4237069
+               }
+              ],
+              "captures": {}
+             },
+             {
+              "success": true,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "operand offset",
+                "index": 1,
+                "operand_offset": 24,
+                "description": "FileHeader.SizeOfOptionalHeader"
+               }
+              },
+              "children": [],
+              "locations": [
+               {
+                "type": "absolute",
+                "value": 4237082
+               }
+              ],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           },
+           {
+            "success": false,
+            "node": {
+             "type": "statement",
+             "statement": {
+              "type": "and",
+              "description": "(DWORD)dll_raw + dos_header->e_lfanew + sizeof(IMAGE_NT_HEADERS) + sizeof(IMAGE_SECTION_HEADER) * i"
+             }
+            },
+            "children": [
+             {
+              "success": false,
+              "node": {
+               "type": "feature",
+               "feature": {
+                "type": "number",
+                "number": 40,
+                "description": "sizeof(IMAGE_SECTION_HEADER)"
+               }
+              },
+              "children": [],
+              "locations": [],
+              "captures": {}
+             },
+             {
+              "success": false,
+              "node": {
+               "type": "statement",
+               "statement": {
+                "type": "or"
+               }
+              },
+              "children": [
+               {
+                "success": false,
+                "node": {
+                 "type": "statement",
+                 "statement": {
+                  "type": "and"
+                 }
+                },
+                "children": [
+                 {
+                  "success": true,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "arch",
+                    "arch": "i386"
+                   }
+                  },
+                  "children": [],
+                  "locations": [
+                   {
+                    "type": "no address"
+                   }
+                  ],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 248,
+                    "description": "sizeof(IMAGE_NT_HEADERS32)"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 }
+                ],
+                "locations": [],
+                "captures": {}
+               },
+               {
+                "success": false,
+                "node": {
+                 "type": "statement",
+                 "statement": {
+                  "type": "and"
+                 }
+                },
+                "children": [
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "arch",
+                    "arch": "amd64"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 },
+                 {
+                  "success": false,
+                  "node": {
+                   "type": "feature",
+                   "feature": {
+                    "type": "operand offset",
+                    "index": 1,
+                    "operand_offset": 264,
+                    "description": "sizeof(IMAGE_NT_HEADERS64)"
+                   }
+                  },
+                  "children": [],
+                  "locations": [],
+                  "captures": {}
+                 }
+                ],
+                "locations": [],
+                "captures": {}
+               }
+              ],
+              "locations": [],
+              "captures": {}
+             }
+            ],
+            "locations": [],
+            "captures": {}
+           }
+          ],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4237056
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "range",
+          "min": 3,
+          "max": 18446744073709551615,
+          "child": {
+           "type": "basic block"
+          }
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4237056
+         },
+         {
+          "type": "absolute",
+          "value": 4237090
+         },
+         {
+          "type": "absolute",
+          "value": 4237093
+         },
+         {
+          "type": "absolute",
+          "value": 4237109
+         },
+         {
+          "type": "absolute",
+          "value": 4237100
+         },
+         {
+          "type": "absolute",
+          "value": 4237117
+         },
+         {
+          "type": "absolute",
+          "value": 4237119
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "optional"
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "offset",
+            "offset": 60,
+            "description": "IMAGE_DOS_HEADER.e_lfanew"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4237064
+           }
+          ],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "not"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "characteristic",
+            "characteristic": "nzxor"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "some",
+          "count": 2
+         }
+        },
+        "children": [
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "operand offset",
+            "index": 1,
+            "operand_offset": 12,
+            "description": "IMAGE_SECTION_HEADER.VirtualAddress"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4237093
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": true,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "operand offset",
+            "index": 1,
+            "operand_offset": 20,
+            "description": "IMAGE_SECTION_HEADER.PointerToRawData"
+           }
+          },
+          "children": [],
+          "locations": [
+           {
+            "type": "absolute",
+            "value": 4237069
+           }
+          ],
+          "captures": {}
+         },
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "operand offset",
+            "index": 1,
+            "operand_offset": 16,
+            "description": "IMAGE_SECTION_HEADER.SizeOfRawData"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "link many functions at runtime": {
+   "meta": {
+    "name": "link many functions at runtime",
+    "namespace": "linking/runtime-linking",
+    "authors": [
+     "moritz.raabe@mandiant.com",
+     "joakim@intezer.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "span of calls"
+    },
+    "attack": [
+     {
+      "parts": [
+       "Execution",
+       "Shared Modules"
+      ],
+      "tactic": "Execution",
+      "technique": "Shared Modules",
+      "subtechnique": "",
+      "id": "T1129"
+     }
+    ],
+    "mbc": [],
+    "references": [],
+    "examples": [
+     "b7b5e1253710d8927cbe07d52d2d2e10:0x401000"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4243161
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "range",
+          "min": 5,
+          "max": 18446744073709551615,
+          "child": {
+           "type": "match",
+           "match": "link function at runtime on Windows"
+          }
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4243248
+         },
+         {
+          "type": "absolute",
+          "value": 4243294
+         },
+         {
+          "type": "absolute",
+          "value": 4243310
+         },
+         {
+          "type": "absolute",
+          "value": 4243330
+         },
+         {
+          "type": "absolute",
+          "value": 4243278
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "range",
+          "min": 5,
+          "max": 18446744073709551615,
+          "child": {
+           "type": "match",
+           "match": "link function at runtime on Linux"
+          }
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "set environment variable": {
+   "meta": {
+    "name": "set environment variable",
+    "namespace": "host-interaction/environment-variable",
+    "authors": [
+     "michael.hunhoff@mandiant.com"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "call"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Operating System",
+       "Environment Variable",
+       "Set Variable"
+      ],
+      "objective": "Operating System",
+      "behavior": "Environment Variable",
+      "method": "Set Variable",
+      "id": "C0034.001"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "0731679c5f99e8ee65d8b29a3cabfc6b:0x43EA81"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4250935
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SetEnvironmentStrings"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SetEnvironmentVariable"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4251341
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "System.Environment::SetEnvironmentVariable"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "clear file content": {
+   "meta": {
+    "name": "clear file content",
+    "namespace": "host-interaction/file-system/write",
+    "authors": [
+     "jakeperalta7"
+    ],
+    "scopes": {
+     "static": "function",
+     "dynamic": "span of calls"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "File System",
+       "Writes File"
+      ],
+      "objective": "File System",
+      "behavior": "Writes File",
+      "method": "",
+      "id": "C0052"
+     }
+    ],
+    "references": [],
+    "examples": [
+     "e3a6fbbc9b315141da37e5abbae05bf20aa9f48d5f569c6353360f59a0315245:0x140001450"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "absolute",
+      "value": 4251682
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "and"
+       }
+      },
+      "children": [
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "api",
+          "api": "SetEndOfFile"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "absolute",
+          "value": 4252016
+         }
+        ],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "statement",
+         "statement": {
+          "type": "not"
+         }
+        },
+        "children": [
+         {
+          "success": false,
+          "node": {
+           "type": "feature",
+           "feature": {
+            "type": "api",
+            "api": "SetFilePointer"
+           }
+          },
+          "children": [],
+          "locations": [],
+          "captures": {}
+         }
+        ],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  },
+  "contains PDB path": {
+   "meta": {
+    "name": "contains PDB path",
+    "namespace": "executable/pe/pdb",
+    "authors": [
+     "moritz.raabe@mandiant.com"
+    ],
+    "scopes": {
+     "static": "file",
+     "dynamic": "file"
+    },
+    "attack": [],
+    "mbc": [],
+    "references": [],
+    "examples": [
+     "464EF2CA59782CE697BC329713698CCC"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "no address"
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "feature",
+       "feature": {
+        "type": "regex",
+        "regex": "/:\\\\.*\\.pdb/"
+       }
+      },
+      "children": [],
+      "locations": [
+       {
+        "type": "file",
+        "value": 64504
+       }
+      ],
+      "captures": {
+       "C:\\Users\\Vinay\\Projects\\simple_launcher\\dist\\t32.pdb": [
+        {
+         "type": "file",
+         "value": 64504
+        }
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "reference analysis tools strings": {
+   "meta": {
+    "name": "reference analysis tools strings",
+    "namespace": "anti-analysis",
+    "authors": [
+     "mehunhoff@google.com"
+    ],
+    "scopes": {
+     "static": "file",
+     "dynamic": "file"
+    },
+    "attack": [],
+    "mbc": [
+     {
+      "parts": [
+       "Discovery",
+       "Analysis Tool Discovery",
+       "Process detection"
+      ],
+      "objective": "Discovery",
+      "behavior": "Analysis Tool Discovery",
+      "method": "Process detection",
+      "id": "B0013.001"
+     }
+    ],
+    "references": [
+     "https://github.com/LordNoteworthy/al-khaser/blob/master/al-khaser/AntiAnalysis/process.cpp"
+    ],
+    "examples": [
+     "al-khaser_x86.exe_"
+    ],
+    "description": "",
+    "lib": false,
+    "is_subscope_rule": false,
+    "maec": {}
+   },
+   "matches": [
+    [
+     {
+      "type": "no address"
+     },
+     {
+      "success": true,
+      "node": {
+       "type": "statement",
+       "statement": {
+        "type": "or"
+       }
+      },
+      "children": [
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ollydbg(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ProcessHacker(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/tcpview(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/autoruns(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/autorunsc(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/filemon(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/procmon(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/regmon(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/procexp(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/\\bida[gqtuw]?(\\.exe)?$/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ida[gqtuw]?64(\\.exe)?$/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ImmunityDebugger(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/Wireshark(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/dumpcap(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/HookExplorer(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ImportREC(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/PETools(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/LordPE(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/SysInspector(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/proc_analyzer(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/sysAnalyzer(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/sniff_hit(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/windbg(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/joeboxcontrol(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/joeboxserver(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ResourceHacker(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/x32dbg(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/x64dbg(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/Fiddler(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/httpdebugger(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/fakenet(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/netmon(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/WPE PRO(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/decompile(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/scylla/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/megadumper/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/apdagent(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/apimonitor(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/azurearcsystray(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/binaryninja(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/burpsuite(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/charles\\.exe/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/cutter(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/dbgx\\.shell(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/df5serv(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": true,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/frida(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [
+         {
+          "type": "file",
+          "value": 57592
+         },
+         {
+          "type": "file",
+          "value": 57216
+         }
+        ],
+        "captures": {
+         "Friday": [
+          {
+           "type": "file",
+           "value": 57592
+          },
+          {
+           "type": "file",
+           "value": 57216
+          }
+         ]
+        }
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/httpanalyzerv7(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/httpdebuggerui(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/netcat(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/pin\\.exe/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/prl_tools(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/qemu-ga(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/rammap(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/rammap64(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/rdpclip(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/tasklist/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/cred-store(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/decoder\\.exe/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/dnspy(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/drrun(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/dumpit(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/frida-inject(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/frida-server(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/gdb\\.exe/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/httpdebuggersvc(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ilspy(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/inetsim(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ksdumper(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/ksdumperclient(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/mitmdump(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/pestudio(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/private-cloud-proxy(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/process\\.exe/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/r2\\.exe/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/rekall(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/tcpdump(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/windasm(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       },
+       {
+        "success": false,
+        "node": {
+         "type": "feature",
+         "feature": {
+          "type": "regex",
+          "regex": "/x32dbgn(\\.exe)?/i"
+         }
+        },
+        "children": [],
+        "locations": [],
+        "captures": {}
+       }
+      ],
+      "locations": [],
+      "captures": {}
+     }
+    ]
+   ]
+  }
+ },
+ "_note": "real capa 10.0.0 output for tests/fixtures/benign_t32.exe, trimmed (layout, feature counts, and matches beyond 2 per rule removed)"
+}

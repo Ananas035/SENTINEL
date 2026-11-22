@@ -1,0 +1,49 @@
+"""Analysis endpoints: upload a sample and start a run, list runs, fetch one run, fetch its report."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, File, Form, Query, UploadFile
+
+from app.api.deps import AnalysisServiceDep, CurrentUser
+from app.schemas.analysis import AnalysisCreated, AnalysisListItem, AnalysisOut
+from app.schemas.common import AnalysisMode
+
+router = APIRouter(prefix="/analyses", tags=["analyses"])
+
+
+@router.post("", response_model=AnalysisCreated, status_code=202)
+async def create_analysis(
+    user: CurrentUser,
+    service: AnalysisServiceDep,
+    mode: Annotated[AnalysisMode, Query()],
+    file: Annotated[UploadFile, File()],
+    options: Annotated[str | None, Form()] = None,
+):
+    return await service.create(
+        owner_id=user["user_id"], mode=mode, raw_options=options, upload=file
+    )
+
+
+@router.get("", response_model=dict)
+async def list_analyses(
+    user: CurrentUser,
+    service: AnalysisServiceDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+):
+    items = await service.list(user["user_id"], limit)
+    return {
+        "items": [AnalysisListItem(**i).model_dump(mode="json") for i in items],
+        "limit": limit,
+    }
+
+
+@router.get("/{analysis_id}", response_model=AnalysisOut)
+async def get_analysis(analysis_id: str, user: CurrentUser, service: AnalysisServiceDep):
+    return await service.get(analysis_id, user["user_id"])
+
+
+@router.get("/{analysis_id}/report")
+async def get_report(analysis_id: str, user: CurrentUser, service: AnalysisServiceDep):
+    return await service.get_report(analysis_id, user["user_id"])

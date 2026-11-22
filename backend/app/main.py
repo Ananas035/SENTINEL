@@ -1,0 +1,77 @@
+"""Application factory. Wiring only; no business logic lives here."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.router import api_router
+from app.core.config import Settings, get_settings
+from app.core.errors import register_error_handlers
+from app.core.logging import configure_logging
+from app.db.indexes import ensure_indexes
+from app.db.mongo import MongoManager
+from app.engines.base import AnalysisEngine
+from app.engines.registry import build_engines
+from app.jobs.inprocess_runner import InProcessRunner
+from app.jobs.pipeline import AnalysisPipeline
+from app.repositories.analysis_repository import AnalysisRepository
+from app.schemas.common import AnalysisMode
+from app.services.sample_storage_service import SampleStorage
+
+log = logging.getLogger(__name__)
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    db=None,
+    engines: dict[AnalysisMode, AnalysisEngine] | None = None,
+) -> FastAPI:
+    """``db`` and ``engines`` are injection points for tests and for later phases."""
+    settings = settings or get_settings()
+    configure_logging(settings.app.log_level)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        manager: MongoManager | None = None
+        database = db
+        if database is None:
+            manager = MongoManager(settings.mongo)
+            database = await manager.connect()
+        await ensure_indexes(database)
+
+        analyses = AnalysisRepository(database)
+        if settings.jobs.recover_stuck_on_startup:
+            recovered = await analyses.fail_unfinished("server_restarted: the run was interrupted")
+            if recovered:
+                log.warning("recovered_unfinished_analyses", extra={"count": recovered})
+
+        app.state.settings = settings
+        app.state.db = database
+        app.state.storage = SampleStorage(settings.storage)
+        active_engines = engines if engines is not None else build_engines(settings, database)
+        app.state.runner = InProcessRunner(AnalysisPipeline(analyses, active_engines))
+        log.info("sentinel_started", extra={"env": settings.app.env})
+        try:
+            yield
+        finally:
+            await app.state.runner.shutdown()
+            if manager is not None:
+                await manager.close()
+
+    app = FastAPI(title=settings.app.name, lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+    if settings.app.cors_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.app.cors_origin_list,
+            allow_credentials=True,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Content-Type", "Authorization"],
+        )
+    register_error_handlers(app)
+    app.include_router(api_router)
+    return app

@@ -1,0 +1,361 @@
+"""PE analyzers: structure, per-section entropy, suspicious imports and Authenticode status."""
+
+from __future__ import annotations
+
+import datetime as dt
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+import pefile
+
+from app.engines.static.analyzers.base import Analyzer, AnalyzerContext, AnalyzerOutcome
+from app.schemas.static import AnalyzerStatus, Evidence, Finding, Polarity
+from app.utils.entropy import shannon_entropy
+from app.utils.text import safe_decode
+
+
+@contextmanager
+def open_pe(path: Path, fast_load: bool = False) -> Iterator[pefile.PE]:
+    pe = pefile.PE(str(path), fast_load=fast_load)  # raises pefile.PEFormatError on bad input
+    try:
+        yield pe
+    finally:
+        pe.close()
+
+
+MACHINE_TYPES = {0x014C: "x86", 0x8664: "x64", 0x01C0: "ARM", 0xAA64: "ARM64", 0x0200: "IA64"}
+SUBSYSTEMS = {
+    1: "NATIVE",
+    2: "WINDOWS_GUI",
+    3: "WINDOWS_CUI",
+    9: "WINDOWS_CE_GUI",
+    10: "EFI_APPLICATION",
+    11: "EFI_BOOT_SERVICE_DRIVER",
+    12: "EFI_RUNTIME_DRIVER",
+}
+
+
+def describe_sections(pe) -> list[dict]:
+    """Per-section facts incl. entropy. Shared with the entropy analyzer."""
+    sections = []
+    for s in pe.sections:
+        try:
+            raw = s.get_data()
+            read_error = None
+        except Exception as exc:  # noqa: BLE001 - malformed section table
+            raw, read_error = b"", str(exc)
+        flags = s.Characteristics
+        sections.append(
+            {
+                "name": safe_decode(s.Name).rstrip("\x00") or "<unnamed>",
+                "virtual_address": f"0x{s.VirtualAddress:X}",
+                "raw_size": int(s.SizeOfRawData),
+                "virtual_size": int(s.Misc_VirtualSize),
+                "entropy": round(shannon_entropy(raw), 4) if raw else 0.0,
+                "data_len": len(raw),
+                "executable": bool(flags & 0x20000000),
+                "writable": bool(flags & 0x80000000),
+                "read_error": read_error,
+            }
+        )
+    return sections
+
+
+class InvalidPeError(ValueError):
+    """pefile is lenient; headers that cannot describe a loadable image are not 'parsed'."""
+
+
+def validate_headers(pe) -> None:
+    if pe.OPTIONAL_HEADER.Magic not in (0x10B, 0x20B):
+        raise InvalidPeError(f"invalid optional header magic 0x{pe.OPTIONAL_HEADER.Magic:X}")
+    if pe.FILE_HEADER.NumberOfSections < 1 or not pe.sections:
+        raise InvalidPeError("PE declares no sections")
+    if pe.OPTIONAL_HEADER.SizeOfImage <= 0:
+        raise InvalidPeError("PE declares a zero-size image")
+
+
+class PeStructureAnalyzer(Analyzer):
+    name = "pe_structure"
+    applies_to = frozenset({"pe"})
+    required_for = frozenset({"pe"})  # a PE that cannot be parsed cannot be judged benign
+
+    def run(self, ctx: AnalyzerContext) -> AnalyzerOutcome:
+        with open_pe(ctx.sample_path) as pe:
+            validate_headers(pe)
+            try:
+                compiled = dt.datetime.fromtimestamp(pe.FILE_HEADER.TimeDateStamp, tz=dt.timezone.utc)
+                compile_ts = compiled.isoformat().replace("+00:00", "Z")
+            except (OverflowError, OSError, ValueError):
+                compile_ts = None
+            try:
+                clr = pe.OPTIONAL_HEADER.DATA_DIRECTORY[14]
+                is_dotnet = bool(clr.VirtualAddress or clr.Size)
+            except (IndexError, AttributeError):
+                is_dotnet = False
+            sections = describe_sections(pe)
+            raw = {
+                "machine": MACHINE_TYPES.get(pe.FILE_HEADER.Machine, f"0x{pe.FILE_HEADER.Machine:04x}"),
+                "subsystem": SUBSYSTEMS.get(pe.OPTIONAL_HEADER.Subsystem, str(pe.OPTIONAL_HEADER.Subsystem)),
+                "compile_timestamp": compile_ts,
+                "entrypoint_rva": f"0x{pe.OPTIONAL_HEADER.AddressOfEntryPoint:X}",
+                "image_base": f"0x{pe.OPTIONAL_HEADER.ImageBase:X}",
+                "is_dotnet": is_dotnet,
+                "is_dll": bool(pe.FILE_HEADER.Characteristics & 0x2000),
+                "section_count": len(sections),
+                "sections": sections,
+                "parser_warnings": pe.get_warnings()[:20],
+            }
+        return AnalyzerOutcome(raw=raw, detections_count=0, versions={"pefile": _pefile_version()})
+
+
+def _pefile_version() -> str:
+    import pefile
+
+    return getattr(pefile, "__version__", "unknown")
+
+
+ENTROPY_THRESHOLD = 7.2
+MIN_BYTES = 512  # tiny sections give meaningless entropy
+
+
+class PeEntropyAnalyzer(Analyzer):
+    name = "entropy"
+    applies_to = frozenset({"pe"})
+
+    def run(self, ctx: AnalyzerContext) -> AnalyzerOutcome:
+        findings: list[Finding] = []
+        read_errors: list[str] = []
+        with open_pe(ctx.sample_path) as pe:
+            sections = describe_sections(pe)
+        for s in sections:
+            if s["read_error"]:
+                read_errors.append(f"{s['name']}: {s['read_error']}")
+                continue
+            if s["data_len"] >= MIN_BYTES and s["entropy"] >= ENTROPY_THRESHOLD:
+                wx = s["executable"] and s["writable"]
+                findings.append(
+                    Finding(
+                        file_type="pe",
+                        module="entropy",
+                        category="anomaly",
+                        description=(
+                            f"PE section '{s['name']}' has high entropy ({s['entropy']:.2f}/8.00). "
+                            "This can indicate packing or encryption but also compressed or encrypted "
+                            "resources in legitimate software."
+                        ),
+                        evidence=[
+                            Evidence(
+                                type="section_name",
+                                value=s["name"],
+                                detail=f"entropy={s['entropy']:.2f}, bytes={s['data_len']}",
+                            )
+                        ],
+                        confidence="low",
+                        observed_or_inferred="inferred",
+                        severity_contribution=20 if wx else 15,
+                        evidence_group="packing",
+                    )
+                )
+        if read_errors:
+            return AnalyzerOutcome(
+                AnalyzerStatus.partial,
+                findings,
+                reason="some sections could not be read: " + "; ".join(read_errors[:5]),
+            )
+        return AnalyzerOutcome(findings=findings)
+
+
+MAX_IMPORTS_PER_DLL = 512
+
+SUSPICIOUS_IMPORTS: dict[str, frozenset[str]] = {
+    "kernel32.dll": frozenset(
+        {
+            "VirtualAllocEx",
+            "WriteProcessMemory",
+            "ReadProcessMemory",
+            "CreateRemoteThread",
+            "CreateRemoteThreadEx",
+            "OpenProcess",
+            "SetThreadContext",
+            "QueueUserAPC",
+            "ResumeThread",
+            "WinExec",
+            "IsDebuggerPresent",
+        }
+    ),
+    "ntdll.dll": frozenset(
+        {"NtWriteVirtualMemory", "NtCreateThreadEx", "NtUnmapViewOfSection", "RtlCreateUserThread"}
+    ),
+    "advapi32.dll": frozenset(
+        {
+            "RegSetValueExA",
+            "RegSetValueExW",
+            "RegCreateKeyExA",
+            "RegCreateKeyExW",
+            "CreateServiceA",
+            "CreateServiceW",
+            "StartServiceA",
+            "StartServiceW",
+        }
+    ),
+    "wininet.dll": frozenset(
+        {"InternetOpenUrlA", "InternetOpenUrlW", "InternetReadFile", "HttpSendRequestA", "HttpSendRequestW"}
+    ),
+    "urlmon.dll": frozenset({"URLDownloadToFileA", "URLDownloadToFileW"}),
+    "ws2_32.dll": frozenset({"connect", "send", "recv", "WSAStartup"}),
+    "user32.dll": frozenset({"SetWindowsHookExA", "SetWindowsHookExW"}),
+}
+
+
+class PeImportAnalyzer(Analyzer):
+    name = "import_analysis"
+    applies_to = frozenset({"pe"})
+
+    def run(self, ctx: AnalyzerContext) -> AnalyzerOutcome:
+        imports: dict[str, list[str]] = {}
+        with open_pe(ctx.sample_path) as pe:
+            for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []):
+                dll = safe_decode(entry.dll) or "unknown.dll"
+                names = [
+                    safe_decode(i.name) if i.name else f"ordinal_{i.ordinal}"
+                    for i in list(entry.imports)[:MAX_IMPORTS_PER_DLL]
+                ]
+                imports.setdefault(dll, []).extend(names)
+
+        matched = [
+            f"{dll}!{fn}"
+            for dll, fns in imports.items()
+            for fn in sorted(set(fns) & SUSPICIOUS_IMPORTS.get(dll.lower(), frozenset()))
+        ]
+        raw = {
+            "dll_count": len(imports),
+            "imports": [
+                {"dll": d, "count": len(f)} for d, f in imports.items()
+            ],  # list: DLL names contain dots (unsafe as Mongo keys)
+            "suspicious_imports": matched[:100],
+        }
+        if not matched:
+            return AnalyzerOutcome(raw=raw, detections_count=0)
+        finding = Finding(
+            file_type="pe",
+            module="import_analysis",
+            category="indicator",
+            description=(
+                "The PE imports APIs commonly used for process injection, persistence, "
+                "download or anti-analysis. Legitimate software also imports some of these."
+            ),
+            evidence=[Evidence(type="import_name", value=m) for m in matched[:20]],
+            confidence="medium",
+            observed_or_inferred="observed",
+            severity_contribution=min(25, 12 + 2 * (len(matched) - 1)),
+        )
+        return AnalyzerOutcome(findings=[finding], raw=raw, detections_count=len(matched))
+
+
+STATES = ("unsigned", "signed_valid", "signed_invalid_chain", "signed_expired", "verification_error")
+
+# state -> (description, category, polarity, severity, confidence)
+_STATE_FINDING = {
+    "unsigned": (
+        "The PE carries no Authenticode signature (common for both benign and malicious files).",
+        "metadata",
+        Polarity.higher_is_riskier,
+        3,
+        "high",
+    ),
+    "signed_valid": (
+        "The PE has a valid Authenticode signature chaining to a trusted root. This shows "
+        "the file is unaltered since signing; it does not prove the signer is benign.",
+        "posture",
+        Polarity.higher_is_safer,
+        10,
+        "medium",
+    ),
+    "signed_invalid_chain": (
+        "The PE has an Authenticode signature whose certificate chain or digest does not verify.",
+        "anomaly",
+        Polarity.higher_is_riskier,
+        12,
+        "medium",
+    ),
+    "signed_expired": (
+        "The PE has an Authenticode signature whose certificate has expired.",
+        "anomaly",
+        Polarity.higher_is_riskier,
+        3,
+        "medium",
+    ),
+    "verification_error": (
+        "The Authenticode signature is present but could not be verified.",
+        "metadata",
+        Polarity.higher_is_riskier,
+        0,
+        "low",
+    ),
+}
+
+
+def has_signature(path: Path) -> bool:
+    with open_pe(path, fast_load=True) as pe:
+        idx = 4  # IMAGE_DIRECTORY_ENTRY_SECURITY
+        try:
+            d = pe.OPTIONAL_HEADER.DATA_DIRECTORY[idx]
+        except IndexError:
+            return False
+        return bool(d.VirtualAddress and d.Size)
+
+
+def verify_signature(path: Path) -> tuple[str, str]:
+    """Verify with signify. Returns (state, detail). Raises ImportError/OSError if signify is unusable."""
+    from signify.authenticode import SignedPEFile  # lazy: may be broken on some hosts
+
+    with open(path, "rb") as fh:
+        signed = SignedPEFile(fh)
+        result, exc = signed.explain_verify()
+    name = getattr(result, "name", str(result)).upper()
+    detail = f"{name}" + (f": {exc}" if exc else "")
+    if name == "OK":
+        return "signed_valid", detail
+    text = detail.lower()
+    if "expired" in text or "not valid after" in text or "validity" in text:
+        return "signed_expired", detail
+    if any(k in text for k in ("chain", "certificate", "untrusted", "digest", "trust")):
+        return "signed_invalid_chain", detail
+    return "verification_error", detail
+
+
+class AuthenticodeAnalyzer(Analyzer):
+    name = "authenticode"
+    applies_to = frozenset({"pe"})
+
+    def run(self, ctx: AnalyzerContext) -> AnalyzerOutcome:
+        if not has_signature(ctx.sample_path):
+            state, detail = "unsigned", "no security directory"
+        else:
+            try:
+                state, detail = verify_signature(ctx.sample_path)
+            except ImportError as exc:
+                return AnalyzerOutcome(
+                    AnalyzerStatus.unavailable,
+                    reason=f"signature present but verifier unusable: {exc}",
+                    raw={"state": None, "signature_present": True},
+                )
+            except Exception as exc:  # noqa: BLE001 - malformed signature blobs are hostile input
+                state, detail = "verification_error", f"{exc.__class__.__name__}: {exc}"
+
+        desc, category, polarity, severity, confidence = _STATE_FINDING[state]
+        finding = Finding(
+            file_type="pe",
+            module="authenticode",
+            category=category,
+            description=desc,
+            evidence=[Evidence(type="authenticode_state", value=state, detail=detail)],
+            confidence=confidence,
+            observed_or_inferred="observed",
+            severity_contribution=severity,
+            polarity=polarity,
+        )
+        status = AnalyzerStatus.partial if state == "verification_error" else AnalyzerStatus.success
+        reason = detail if status == AnalyzerStatus.partial else None
+        return AnalyzerOutcome(status, [finding], reason=reason, raw={"state": state, "detail": detail})

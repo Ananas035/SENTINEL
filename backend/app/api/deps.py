@@ -1,0 +1,64 @@
+"""FastAPI dependencies: wiring of settings, repositories and services per request."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import Depends, Request
+
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.result_repository import ResultRepository
+from app.repositories.sample_repository import SampleRepository
+from app.repositories.user_repository import UserRepository
+from app.services.analysis_service import AnalysisService
+from app.services.auth_service import AuthService
+
+
+def get_settings_dep(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
+
+
+def get_auth_service(request: Request, settings: SettingsDep) -> AuthService:
+    return AuthService(UserRepository(request.app.state.db), settings.auth)
+
+
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+def get_analysis_service(request: Request, settings: SettingsDep) -> AnalysisService:
+    state = request.app.state
+    return AnalysisService(
+        settings=settings,
+        analyses=AnalysisRepository(state.db),
+        samples=SampleRepository(state.db),
+        results=ResultRepository(state.db),
+        storage=state.storage,
+        runner=state.runner,
+    )
+
+
+AnalysisServiceDep = Annotated[AnalysisService, Depends(get_analysis_service)]
+
+
+def _token_from_request(request: Request, cookie_name: str) -> str | None:
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        return header[7:].strip() or None
+    return request.cookies.get(cookie_name)
+
+
+async def get_current_user(
+    request: Request, settings: SettingsDep, auth: AuthServiceDep
+) -> dict:
+    user = await auth.user_from_token(_token_from_request(request, settings.auth.cookie_name))
+    if user is None:
+        raise AppError("not_authenticated", 401, "Sign in to continue")
+    return user
+
+
+CurrentUser = Annotated[dict, Depends(get_current_user)]
