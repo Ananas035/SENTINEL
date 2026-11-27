@@ -4,6 +4,7 @@ pydantic>=2.8
 pydantic-settings>=2.4
 pymongo>=4.13        # native async client (Motor is deprecated)
 python-multipart>=0.0.9
+httpx>=0.27               # local Ollama client used by the reporting engine
 bcrypt>=4.1
 PyJWT>=2.8
 python-dotenv>=1.0

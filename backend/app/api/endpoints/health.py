@@ -51,4 +51,9 @@ async def meta(settings: SettingsDep) -> dict:
             "allow_registration": settings.auth.allow_registration,
             "min_password_length": settings.auth.min_password_length,
         },
+        "reporting": {
+            "llm_enabled": settings.llm.enabled,
+            "provider": settings.llm.provider,
+            "model": settings.llm.model if settings.llm.enabled else None,
+        },
     }

@@ -62,5 +62,6 @@ export const analysesApi = {
   get: (id) => request(`/api/analyses/${encodeURIComponent(id)}`),
   stopVm: (id) => request(`/api/analyses/${encodeURIComponent(id)}/stop-vm`, { method: 'POST' }),
   report: (id) => request(`/api/analyses/${encodeURIComponent(id)}/report`),
+  generateReport: (id) => request(`/api/analyses/${encodeURIComponent(id)}/report`, { method: 'POST' }),
   list: (limit = 50) => request(`/api/analyses?limit=${encodeURIComponent(limit)}`),
 };

@@ -18,10 +18,14 @@ Called by the job runner (`inprocess_runner.py`). It reads and writes through
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from app.engines.base import AnalysisEngine
 from app.repositories.analysis_repository import AnalysisRepository
 from app.schemas.common import AnalysisMode
+
+if TYPE_CHECKING:
+    from app.engines.reporting.engine import ReportingEngine
 
 log = logging.getLogger(__name__)
 
@@ -31,9 +35,11 @@ class AnalysisPipeline:
         self,
         analyses: AnalysisRepository,
         engines: dict[AnalysisMode, AnalysisEngine] | None = None,
+        reporting: ReportingEngine | None = None,
     ) -> None:
         self._analyses = analyses
         self._engines = engines or {}
+        self._reporting = reporting
 
     async def run(self, analysis_id: str) -> None:
         analysis = await self._analyses.get_internal(analysis_id)
@@ -56,6 +62,12 @@ class AnalysisPipeline:
         try:
             await self._analyses.set_running(analysis_id, "starting")
             await engine.run(analysis)
+            if self._reporting is not None and analysis.get("options", {}).get("generate_report", True):
+                await self._analyses.set_stage(analysis_id, "reporting")
+                try:
+                    await self._reporting.generate_for_analysis(analysis)
+                except Exception:  # noqa: BLE001 - reporting failure must never hide analysis results
+                    log.exception("reporting_failed", extra={"analysis_id": analysis_id})
             await self._analyses.set_completed(analysis_id)
         except Exception as exc:  # noqa: BLE001 - a failing engine must never kill the worker
             log.exception("analysis_failed", extra={"analysis_id": analysis_id})

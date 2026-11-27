@@ -63,6 +63,11 @@ async def get_report(analysis_id: str, user: CurrentUser, service: AnalysisServi
     return await service.get_report(analysis_id, user["user_id"])
 
 
+@router.post("/{analysis_id}/report")
+async def generate_report(analysis_id: str, user: CurrentUser, service: AnalysisServiceDep):
+    return await service.generate_report(analysis_id, user["user_id"])
+
+
 @router.post("/{analysis_id}/stop-vm")
 async def stop_vm(analysis_id: str, user: CurrentUser, service: AnalysisServiceDep):
     return await service.stop_vm(analysis_id, user["user_id"])

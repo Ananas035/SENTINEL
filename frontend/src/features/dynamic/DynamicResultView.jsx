@@ -14,12 +14,14 @@
  *
  * Known limit: execution, telemetry collection and Guacamole/VNC access are not implemented.
  */
-import { useState } from 'react';
-import { Braces, Crosshair, FileText, Files, ListChecks, Network, Radar } from 'lucide-react';
+import { useState, useCallback } from 'react';
+import { Braces, Crosshair, FileText, Files, GitBranch, ListChecks, Network, Radar, Sparkles } from 'lucide-react';
 import { EmptyState, Tabs } from '../../components/ui.jsx';
 import JsonViewer from '../../components/JsonViewer.jsx';
 import ReportPanel from '../report/ReportPanel.jsx';
+import EvidenceGraphCard from '../report/EvidenceGraphCard.jsx';
 import SampleMetadata from '../analysis/components/SampleMetadata.jsx';
+import { analysesApi } from '../../api/analyses.js';
 import VerdictHeader from './components/VerdictHeader.jsx';
 import SandboxScreen from './components/SandboxScreen.jsx';
 import ProcessTree from './components/ProcessTree.jsx';
@@ -29,11 +31,26 @@ import ArtifactsTab from './components/ArtifactsTab.jsx';
 import MitreTab from './components/MitreTab.jsx';
 import CoverageTab from './components/CoverageTab.jsx';
 
-export default function DynamicResultView({ analysis }) {
+export default function DynamicResultView({ analysis, onRefresh }) {
   const result = analysis.dynamic_result;
   const [tab, setTab] = useState('behavior');
   const [selected, setSelected] = useState(result.process_tree?.root_instance_id || null);
+  const [generatingReport, setGeneratingReport] = useState(false);
+  const [reportError, setReportError] = useState(null);
   const findings = result.findings || [];
+
+  const handleGenerateReport = useCallback(async () => {
+    setGeneratingReport(true);
+    setReportError(null);
+    try {
+      await analysesApi.generateReport(analysis.analysis_id);
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      setReportError(err?.message || 'Failed to generate report');
+    } finally {
+      setGeneratingReport(false);
+    }
+  }, [analysis.analysis_id, onRefresh]);
 
   return (
     <div className="space-y-6">
@@ -53,6 +70,7 @@ export default function DynamicResultView({ analysis }) {
           { id: 'artifacts', label: 'Artifacts', icon: Files },
           { id: 'mitre', label: 'MITRE ATT&CK', icon: Crosshair },
           { id: 'coverage', label: 'Coverage', icon: Radar },
+          { id: 'graph', label: 'Evidence Graph', icon: GitBranch, count: analysis.evidence_graph?.nodes?.length ?? 0 },
           { id: 'report', label: 'Report', icon: FileText },
           { id: 'raw', label: 'Raw', icon: Braces },
         ]}
@@ -68,11 +86,46 @@ export default function DynamicResultView({ analysis }) {
       {tab === 'artifacts' ? <ArtifactsTab artifacts={result.artifacts} /> : null}
       {tab === 'mitre' ? <MitreTab findings={findings} /> : null}
       {tab === 'coverage' ? <CoverageTab coverage={result.coverage} /> : null}
+      {tab === 'graph' ? <EvidenceGraphCard analysis={analysis} /> : null}
       {tab === 'report' ? (
         analysis.report ? (
           <ReportPanel report={analysis.report} />
         ) : (
-          <EmptyState icon={FileText} title="No report" description="No report was generated for this analysis." />
+          <div className="space-y-4">
+            {analysis.status === 'completed' && !analysis.report && (
+              <div className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-white/[0.015] px-5 py-4">
+                <div>
+                  <p className="text-sm font-medium text-slate-200">Generate analysis report</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    Build a structured report with behavioral findings, recommendations and evidence graph.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGenerateReport}
+                  disabled={generatingReport}
+                  className="flex shrink-0 items-center gap-2 rounded-lg border border-violet-500/30 bg-violet-500/10 px-4 py-2 text-xs font-semibold text-violet-200 transition hover:bg-violet-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {generatingReport ? 'Generating…' : 'Generate Report'}
+                </button>
+              </div>
+            )}
+            {reportError && (
+              <p className="rounded-lg border border-rose-500/20 bg-rose-500/[0.06] px-4 py-2 text-xs text-rose-300">
+                {reportError}
+              </p>
+            )}
+            <EmptyState
+              icon={FileText}
+              title="No report yet"
+              description={
+                analysis.status === 'completed'
+                  ? 'Click "Generate Report" above to create a structured report for this analysis.'
+                  : 'Reports are generated once the analysis is complete.'
+              }
+            />
+          </div>
         )
       ) : null}
       {tab === 'raw' ? <JsonViewer title="Dynamic result" data={result} filename={`dynamic-${analysis.analysis_id}.json`} /> : null}

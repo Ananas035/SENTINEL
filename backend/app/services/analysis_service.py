@@ -32,6 +32,8 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.engines.dynamic.engine import DynamicEngine
 from app.engines.dynamic.vmware import VmwareError
+from app.engines.reporting.engine import ReportingEngine
+from app.engines.reporting.graph import build_evidence_graph
 from app.jobs.runner import JobRunner
 from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.result_repository import ResultRepository
@@ -52,6 +54,7 @@ class AnalysisService:
         storage: SampleStorage,
         runner: JobRunner,
         dynamic_engine: DynamicEngine | None = None,
+        reporting_engine: ReportingEngine | None = None,
     ) -> None:
         self._settings = settings
         self._analyses = analyses
@@ -60,6 +63,7 @@ class AnalysisService:
         self._storage = storage
         self._runner = runner
         self._dynamic_engine = dynamic_engine
+        self._reporting = reporting_engine
 
     # ------------------------------------------------------------------ options
     def parse_options(self, mode: AnalysisMode, raw: str | None) -> dict[str, Any]:
@@ -147,9 +151,23 @@ class AnalysisService:
         doc = await self._analyses.get_for_owner(analysis_id, owner_id)
         if doc is None:  # 404 (not 403) so IDs of other users' runs aren't confirmable
             raise AppError("not_found", 404)
-        doc["static_result"] = await self._results.latest_static(analysis_id)
-        doc["dynamic_result"] = await self._results.latest_dynamic(analysis_id)
-        doc["report"] = await self._results.latest_report(analysis_id)
+        static_result = await self._results.latest_static(analysis_id)
+        dynamic_result = await self._results.latest_dynamic(analysis_id)
+        report = await self._results.latest_report(analysis_id)
+        doc["static_result"] = static_result
+        doc["dynamic_result"] = dynamic_result
+        doc["report"] = report
+        if report and report.get("graph"):
+            doc["evidence_graph"] = report["graph"]
+        elif static_result is not None or dynamic_result is not None:
+            doc["evidence_graph"] = build_evidence_graph(
+                sample_id=str(doc["sample_id"]),
+                original_filename=doc.get("original_filename"),
+                static_result=static_result,
+                dynamic_result=dynamic_result,
+            ).model_dump(by_alias=True, mode="json")
+        else:
+            doc["evidence_graph"] = None
         return doc
 
     async def get_report(self, analysis_id: str, owner_id: str) -> dict:
@@ -163,6 +181,19 @@ class AnalysisService:
                 409,
                 doc.get("error") or f"status={doc['status']} stage={doc['stage']}",
             )
+        return report
+
+    async def generate_report(self, analysis_id: str, owner_id: str) -> dict:
+        doc = await self._analyses.get_for_owner(analysis_id, owner_id)
+        if doc is None:
+            raise AppError("not_found", 404)
+        if doc["status"] != AnalysisStatus.COMPLETED.value:
+            raise AppError("analysis_not_completed", 409, f"Cannot generate report while status={doc['status']}")
+        if self._reporting is None:
+            raise AppError("reporting_unavailable", 503, "Reporting engine is not available")
+        report = await self._reporting.generate_for_analysis(doc)
+        if report is None:
+            raise AppError("no_results_for_report", 409, "No static or dynamic result exists for this analysis")
         return report
 
     async def stop_vm(self, analysis_id: str, owner_id: str) -> dict:

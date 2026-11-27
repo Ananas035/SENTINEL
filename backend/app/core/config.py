@@ -250,6 +250,24 @@ class StaticSettings(_Group):
         return value if value.is_absolute() else (BACKEND_DIR / value).resolve()
 
 
+class LlmSettings(_Group):
+    """Local LLM narration settings for the AI reporting engine (never cloud, off by default)."""
+
+    model_config = SettingsConfigDict(env_prefix="LLM_", extra="ignore")
+
+    enabled: bool = False
+    provider: Literal["ollama"] = "ollama"
+    base_url: str = "http://127.0.0.1:11434"
+    model: str = "qwen2.5:7b-instruct"
+    timeout_seconds: int = Field(default=60, gt=0)
+    max_retries: int = Field(default=2, ge=0, le=5)
+
+    @field_validator("base_url")
+    @classmethod
+    def _clean_url(cls, value: str) -> str:
+        return value.strip().rstrip("/")
+
+
 class Settings:
     """Aggregate of all setting groups."""
 
@@ -262,6 +280,7 @@ class Settings:
         self.dynamic = DynamicSettings()
         self.vmware = VmwareSettings()
         self.static = StaticSettings()
+        self.llm = LlmSettings()
 
 
 @lru_cache

@@ -36,9 +36,11 @@ from app.db.indexes import ensure_indexes
 from app.db.mongo import MongoManager
 from app.engines.base import AnalysisEngine
 from app.engines.registry import build_engines
+from app.engines.reporting.engine import ReportingEngine
 from app.jobs.inprocess_runner import InProcessRunner
 from app.jobs.pipeline import AnalysisPipeline
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.result_repository import ResultRepository
 from app.schemas.common import AnalysisMode
 from app.services.sample_storage_service import SampleStorage
 
@@ -74,8 +76,10 @@ def create_app(
         app.state.db = database
         app.state.storage = SampleStorage(settings.storage)
         active_engines = engines if engines is not None else build_engines(settings, database)
+        reporting = ReportingEngine(settings.llm, ResultRepository(database))
         app.state.engines = active_engines
-        app.state.runner = InProcessRunner(AnalysisPipeline(analyses, active_engines))
+        app.state.reporting = reporting
+        app.state.runner = InProcessRunner(AnalysisPipeline(analyses, active_engines, reporting=reporting))
         log.info("sentinel_started", extra={"env": settings.app.env})
         try:
             yield

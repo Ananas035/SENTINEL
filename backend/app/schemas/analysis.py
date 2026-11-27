@@ -50,4 +50,5 @@ class AnalysisOut(AnalysisListItem):
 
     static_result: dict[str, Any] | None = None
     dynamic_result: dict[str, Any] | None = None
+    evidence_graph: dict[str, Any] | None = None
     report: dict[str, Any] | None = None

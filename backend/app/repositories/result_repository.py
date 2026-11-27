@@ -45,6 +45,14 @@ class ResultRepository:
         """Adds a revision; never overwrites (unique analysis_id + result_revision)."""
         await self._dynamic.insert_one(doc)
 
+    async def insert_report(self, doc: dict) -> None:
+        """Adds a report revision; never overwrites (unique analysis_id + report_revision)."""
+        await self._reports.insert_one(doc)
+
+    async def next_report_revision(self, analysis_id: str) -> int:
+        latest = await self.latest_report(analysis_id)
+        return int(latest.get("report_revision", 0)) + 1 if latest else 1
+
     async def latest_static(self, analysis_id: str) -> dict | None:
         return await self._latest(self._static, analysis_id, "result_revision")
 

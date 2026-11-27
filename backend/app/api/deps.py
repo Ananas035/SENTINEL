@@ -58,6 +58,7 @@ def get_analysis_service(request: Request, settings: SettingsDep) -> AnalysisSer
         storage=state.storage,
         runner=state.runner,
         dynamic_engine=engine if isinstance(engine, DynamicEngine) else None,
+        reporting_engine=getattr(state, "reporting", None),
     )
 
 
