@@ -43,6 +43,7 @@ import asyncio
 import os
 import re
 import subprocess
+import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -63,6 +64,10 @@ class VmwareError(Exception):
     """A vmrun step failed. The message is already cleaned of secrets and host paths."""
 
 
+class VmrunTimeoutError(VmwareError):
+    """A vmrun command exceeded its timeout."""
+
+
 @dataclass(frozen=True)
 class VmrunResult:
     returncode: int
@@ -76,20 +81,30 @@ Sleeper = Callable[[float], Awaitable[None]]
 def default_runner(argv: list[str], timeout: float) -> VmrunResult:
     """Run vmrun with an argument list (never a shell). The argument list is never put in errors."""
     try:
-        p = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        raise VmwareError(f"vmrun did not finish within {timeout:g}s") from None
+        with tempfile.TemporaryFile() as stdout_file, tempfile.TemporaryFile() as stderr_file:
+            try:
+                process = subprocess.Popen(
+                    argv,
+                    stdout=stdout_file,
+                    stderr=stderr_file,
+                    stdin=subprocess.DEVNULL,
+                )
+            except OSError as exc:
+                raise VmwareError(
+                    f"vmrun could not be started: {exc.strerror or exc.__class__.__name__}"
+                ) from None
+            try:
+                returncode = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise VmrunTimeoutError(f"vmrun did not finish within {timeout:g}s") from None
+            stdout_file.seek(0)
+            stderr_file.seek(0)
+            output = (stdout_file.read() + stderr_file.read()).decode("utf-8", errors="replace").strip()
     except OSError as exc:
-        raise VmwareError(f"vmrun could not be started: {exc.strerror or exc.__class__.__name__}") from None
-    return VmrunResult(p.returncode, ((p.stdout or "") + (p.stderr or "")).strip())
+        raise VmwareError(f"vmrun output could not be collected: {exc.strerror or exc.__class__.__name__}") from None
+    return VmrunResult(returncode, output)
 
 
 # ----------------------------------------------------------------------- configuration checks
@@ -242,20 +257,48 @@ class VmwareController:
         """Power the VM on. Returns "started" or "already_running" (a snapshot taken powered on)."""
         if await self._is_running():
             return "already_running"
-        await self._vmrun("start", self._s.win_vmx_path, self._s.start_mode)
+        try:
+            await self._vmrun("start", self._s.win_vmx_path, self._s.start_mode)
+        except VmrunTimeoutError as start_error:
+            try:
+                if await self._is_running():
+                    return "started"
+            except VmwareError as status_error:
+                raise VmwareError(
+                    f"{start_error}; could not confirm VM state: {status_error}"
+                ) from None
+            raise
         return "started"
+
+    async def stop_vm(self) -> bool:
+        """Gracefully power off the VM. Return False if it was already stopped."""
+        if not await self._is_running():
+            return False
+        await self._vmrun("stop", self._s.win_vmx_path, "soft")
+        attempts = max(1, self._s.command_timeout_seconds // _TOOLS_POLL_SECONDS)
+        for attempt in range(attempts):
+            if not await self._is_running():
+                return True
+            if attempt < attempts - 1:
+                await self._sleep(_TOOLS_POLL_SECONDS)
+        raise VmwareError(f"VM did not stop within {self._s.command_timeout_seconds}s")
 
     async def wait_for_tools(self) -> None:
         attempts = max(1, self._s.tools_timeout_seconds // _TOOLS_POLL_SECONDS)
+        last_state = "no response"
         for attempt in range(attempts):
             state = (await self._vmrun("checkToolsState", self._s.win_vmx_path)).strip().lower()
+            last_state = state or "empty response"
             if state == "running":
                 return
             if state == "notinstalled":
                 raise VmwareError("VMware Tools is not installed in the VM; install it and take a new clean snapshot")
             if attempt < attempts - 1:
                 await self._sleep(_TOOLS_POLL_SECONDS)
-        raise VmwareError(f"VMware Tools did not report ready within {self._s.tools_timeout_seconds}s")
+        raise VmwareError(
+            f"VMware Tools did not report ready within {self._s.tools_timeout_seconds}s "
+            f"(last state: {last_state})"
+        )
 
     async def copy_sample_to_guest(self, host_path: Path, guest_path: str) -> None:
         last: VmwareError | None = None
@@ -269,8 +312,17 @@ class VmwareController:
                     guest=True,
                     paths=(str(host_path),),
                 )
+                await self._vmrun(
+                    "fileExistsInGuest",
+                    self._s.win_vmx_path,
+                    guest_path,
+                    guest=True,
+                    paths=(guest_path,),
+                )
                 return
             except VmwareError as exc:
+                if "invalid user name or password" in str(exc).lower():
+                    raise
                 last = exc
                 if attempt < _COPY_ATTEMPTS - 1:
                     await self._sleep(_COPY_RETRY_SECONDS)

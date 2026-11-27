@@ -5,9 +5,8 @@
  * severities go last). Each one shows its severity, title (or rule ID), MITRE technique IDs,
  * description and evidence list (type and value).
  *
- * With no findings it shows "No behavioural findings" and says plainly that this is not proof
- * that the sample is harmless, pointing to the Coverage tab. Evidence values come from the
- * sample's run and are untrusted, so they are rendered as text only.
+ * With no findings it explains that the sample was not executed and no behaviour was observed.
+ * Evidence values come from the backend and are untrusted, so they are rendered as text only.
  */
 import { ListChecks } from 'lucide-react';
 import { Badge, Card, CardHeader, EmptyState } from '../../../components/ui.jsx';
@@ -21,8 +20,8 @@ export default function BehaviorTab({ findings = [] }) {
     return (
       <EmptyState
         icon={ListChecks}
-        title="No behavioural findings"
-        description="No rule matched the observed telemetry. This is not proof the sample is harmless; see the Coverage tab for what was and was not observed."
+        title="No behaviour observed"
+        description="The sample was staged in the VM but not executed, so no behavioural telemetry was collected. This is not evidence that the sample is harmless."
       />
     );
   }

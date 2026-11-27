@@ -10,8 +10,8 @@ For each run it does these steps, in order, and records each one with its time:
   4. Power the VM on if it is not already running (stage `starting_vm`).
   5. Wait for VMware Tools in the guest (stage `waiting_for_tools`).
   6. Copy the stored sample into the guest, onto the Desktop of VMWARE_GUEST_USER unless
-     VMWARE_GUEST_SAMPLE_DIR names another folder. It gets a random name with no extension, so
-     the original file name never reaches the guest (stage `staging_sample`).
+     VMWARE_GUEST_SAMPLE_DIR names another folder. It is named `SENTINEL-sample` with the
+     uploaded file's extension preserved (stage `staging_sample`).
   7. Save a `DynamicResult` (see schemas/dynamic.py) and move to stage `dynamic_complete`.
 
 Rules it enforces:
@@ -26,15 +26,15 @@ Rules it enforces:
   - If the settings are incomplete the run fails with `dynamic_not_configured` and names them.
 
 Called by the job pipeline (app/jobs/pipeline.py) for runs whose mode is "dynamic".
-Limits: never run against real VMware yet; the copy is reported successful by vmrun and its
-content is not hash-checked inside the guest.
+Limits: never run against real VMware yet; the guest file-existence check and copy are tested
+only with a vmrun stand-in, and the file's contents are not hash-checked inside the guest.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import uuid
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -43,8 +43,19 @@ from app.engines.dynamic.vmware import VmwareController, VmwareError, config_pro
 from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.result_repository import ResultRepository
 from app.schemas.dynamic import DynamicCoverage, DynamicEnvironment, DynamicResult, DynamicStep
+from app.utils.filenames import safe_display_name
 
 log = logging.getLogger(__name__)
+
+_WINDOWS_INVALID_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _guest_sample_filename(analysis: dict) -> str:
+    name = safe_display_name(analysis.get("original_filename"))
+    name = _WINDOWS_INVALID_FILENAME.sub("_", name).strip().rstrip(". ")
+    extension = Path(name).suffix
+    basename = "SENTINEL-sample"
+    return f"{basename}{extension[:255 - len(basename)]}"
 
 
 class DynamicEngine:
@@ -73,7 +84,7 @@ class DynamicEngine:
         sample = Path(analysis["storage_path"])
         if not sample.is_file():
             raise VmwareError("sample_missing: the stored sample file was not found")
-        guest_path = f"{self._s.sample_dir}\\sentinel_{uuid.uuid4().hex[:12]}"
+        guest_path = f"{self._s.sample_dir}\\{_guest_sample_filename(analysis)}"
 
         steps: list[DynamicStep] = []
 
@@ -103,7 +114,7 @@ class DynamicEngine:
             await step("waiting_for_tools", "wait_for_vmware_tools", self._vm.wait_for_tools(), "VMware Tools running")
             await step(
                 "staging_sample", "copy_sample_to_guest", self._vm.copy_sample_to_guest(sample, guest_path),
-                f"copied to {guest_path}",
+                f"copied and verified at {guest_path}",
             )
 
         result = DynamicResult(
@@ -128,7 +139,7 @@ class DynamicEngine:
                 limitations=[
                     {
                         "name": "guest_copy",
-                        "text": "vmrun reported the copy as successful; the file's content was not hash-checked inside the guest",
+                        "text": "file existence was checked inside the guest; its contents were not hash-checked",
                     },
                     {
                         "name": "network_check",
@@ -142,3 +153,16 @@ class DynamicEngine:
         await self._results.insert_dynamic(result.model_dump())
         await self._analyses.set_stage(analysis_id, "dynamic_complete")
         log.info("dynamic_vm_prepared", extra={"analysis_id": analysis_id, "sample_id": analysis["sample_id"]})
+
+    async def stop_vm(self) -> bool:
+        if self._lock.locked():
+            raise VmwareError("dynamic_vm_busy: wait for the active sandbox run to finish")
+        problems = [
+            problem
+            for problem in config_problems(self._s)
+            if problem.startswith(("VMWARE_VMRUN_PATH", "VMWARE_WIN_VMX_PATH"))
+        ]
+        if problems:
+            raise VmwareError("vm_stop_not_configured: " + "; ".join(problems))
+        async with self._lock:
+            return await self._vm.stop_vm()

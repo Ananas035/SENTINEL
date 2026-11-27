@@ -1,5 +1,6 @@
 /**
- * Result page for a finished dynamic analysis (the sample ran inside the isolated sandbox VM).
+ * Result page for VM preparation: the clean snapshot is restored, the guest is booted and the
+ * sample is staged without execution. Live desktop access and telemetry are not implemented.
  *
  * Opened by AnalysisResultView with the analysis object (prop: analysis), whose
  * dynamic_result field holds the backend's result. Layout, top to bottom: VerdictHeader, the
@@ -7,12 +8,11 @@
  * Network, Artifacts, MITRE ATT&CK, Coverage, Report and Raw (the full result as JSON).
  * Selecting a process in the tree or on the timeline is shared between the two panes.
  *
- * Rules: the verdict, findings and coverage come from the backend exactly as returned, and no
- * detection logic runs in the browser. This mode never shows or mixes in any static verdict.
+ * Rules: the result and coverage come from the backend exactly as returned, and no detection
+ * logic runs in the browser. This mode never shows or mixes in any static verdict.
  * The Report tab shows "No report" when the backend generated none.
  *
- * Known limit: this view was built against the planned result shape and has not yet been
- * exercised with real dynamic results, because the dynamic engine is not implemented yet.
+ * Known limit: execution, telemetry collection and Guacamole/VNC access are not implemented.
  */
 import { useState } from 'react';
 import { Braces, Crosshair, FileText, Files, ListChecks, Network, Radar } from 'lucide-react';
@@ -40,7 +40,7 @@ export default function DynamicResultView({ analysis }) {
       <VerdictHeader analysis={analysis} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <SandboxScreen result={result} selectedId={selected} onSelect={setSelected} />
+        <SandboxScreen result={result} />
         <ProcessTree result={result} selectedId={selected} onSelect={setSelected} />
       </div>
 

@@ -88,7 +88,7 @@ export default function ProcessTree({ result, selectedId, onSelect }) {
           </div>
         </>
       ) : (
-        <EmptyState icon={GitBranch} title="No processes attributed" description="No process-creation events were tied to this sample." />
+        <EmptyState icon={GitBranch} title="No process telemetry" description="The sample was not executed, so no process events were collected." />
       )}
     </Card>
   );

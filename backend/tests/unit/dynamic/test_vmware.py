@@ -17,6 +17,7 @@ No VMware is used, so none of this proves the real vmrun behaves the same way.
 """
 
 import sys
+import time
 
 import pytest
 
@@ -24,6 +25,7 @@ from app.core.config import VmwareSettings
 from app.engines.dynamic.vmware import (
     VmwareController,
     VmwareError,
+    VmrunTimeoutError,
     config_problems,
     default_runner,
     network_problem,
@@ -160,6 +162,35 @@ async def test_starts_the_vm_only_when_it_is_not_running(settings):
     assert stub2.commands == ["list"]
 
 
+async def test_start_timeout_continues_if_vmrun_started_the_vm(settings):
+    stub = VmrunStub(settings.win_vmx_path)
+
+    def runner(argv, timeout):
+        if VmrunStub.command_of(argv) == "start":
+            stub.calls.append(list(argv))
+            stub.running = True
+            raise VmrunTimeoutError("vmrun did not finish within 180s")
+        return stub(argv, timeout)
+
+    vm = VmwareController(settings, runner=runner, sleep=no_sleep)
+    assert await vm.ensure_started() == "started"
+    assert stub.commands == ["list", "start", "list"]
+
+
+async def test_start_timeout_fails_if_vm_is_not_running(settings):
+    stub = VmrunStub(settings.win_vmx_path)
+
+    def runner(argv, timeout):
+        if VmrunStub.command_of(argv) == "start":
+            stub.calls.append(list(argv))
+            raise VmrunTimeoutError("vmrun did not finish within 180s")
+        return stub(argv, timeout)
+
+    vm = VmwareController(settings, runner=runner, sleep=no_sleep)
+    with pytest.raises(VmrunTimeoutError, match="did not finish within 180s"):
+        await vm.ensure_started()
+
+
 async def test_start_mode_nogui_is_passed_through(settings):
     s = settings.model_copy(update={"start_mode": "nogui"})
     vm, stub = make(s)
@@ -182,7 +213,7 @@ async def test_wait_for_tools_stops_at_not_installed(settings):
 
 async def test_wait_for_tools_gives_up_after_the_timeout(settings):
     vm, stub = make(settings, tools=("installed",))
-    with pytest.raises(VmwareError, match="did not report ready within 9s"):
+    with pytest.raises(VmwareError, match="did not report ready within 9s \\(last state: installed\\)"):
         await vm.wait_for_tools()
     assert len(stub.calls) == 3  # 9s timeout / 3s poll
 
@@ -192,6 +223,10 @@ async def test_copy_sends_the_guest_login_before_the_command(settings, tmp_path)
     sample.write_bytes(b"x")
     vm, stub = make(settings)
     await vm.copy_sample_to_guest(sample, "C:\\Users\\Public\\sentinel_1")
+    assert stub.commands == [
+        "copyFileFromHostToGuest",
+        "fileExistsInGuest",
+    ]
     assert stub.calls[0][3:] == [
         "-gu", "analyst", "-gp", PASSWORD, "copyFileFromHostToGuest",
         settings.win_vmx_path, str(sample), "C:\\Users\\Public\\sentinel_1",
@@ -201,15 +236,47 @@ async def test_copy_sends_the_guest_login_before_the_command(settings, tmp_path)
 async def test_copy_retries_then_succeeds(settings, tmp_path):
     vm, stub = make(settings, fail_on={"copyFileFromHostToGuest": ([1, 1, 0], "Error: guest not ready")})
     await vm.copy_sample_to_guest(tmp_path / "s", "C:\\x")
-    assert stub.commands == ["copyFileFromHostToGuest"] * 3
+    assert stub.commands == [
+        "copyFileFromHostToGuest",
+        "copyFileFromHostToGuest",
+        "copyFileFromHostToGuest",
+        "fileExistsInGuest",
+    ]
+
+
+async def test_copy_does_not_retry_invalid_guest_credentials(settings, tmp_path):
+    vm, stub = make(
+        settings,
+        fail_on={
+            "copyFileFromHostToGuest": (
+                1,
+                "Error: Invalid user name or password for the guest OS",
+            )
+        },
+    )
+    with pytest.raises(VmwareError, match="Invalid user name or password"):
+        await vm.copy_sample_to_guest(tmp_path / "sample", "C:\\Users\\analyst\\Desktop\\sentinel_sample.exe")
+    assert stub.commands == ["copyFileFromHostToGuest"]
 
 
 async def test_copy_gives_up_after_five_attempts_without_leaking(settings, tmp_path):
     vm, stub = make(settings, fail_on={"copyFileFromHostToGuest": (1, f"Error: {PASSWORD} {tmp_path / 's'}")})
     with pytest.raises(VmwareError) as exc:
         await vm.copy_sample_to_guest(tmp_path / "s", "C:\\x")
-    assert len(stub.calls) == 5 and "after 5 attempts" in str(exc.value)
+    assert stub.commands.count("copyFileFromHostToGuest") == 5
+    assert "after 5 attempts" in str(exc.value)
     assert PASSWORD not in str(exc.value) and str(tmp_path) not in str(exc.value)
+
+
+async def test_stop_vm_uses_graceful_shutdown_and_detects_already_stopped(settings):
+    vm, stub = make(settings, running=True)
+    assert await vm.stop_vm() is True
+    assert stub.commands == ["list", "stop", "list"]
+    assert stub.calls[1][-1] == "soft"
+
+    vm, stub = make(settings, running=False)
+    assert await vm.stop_vm() is False
+    assert stub.commands == ["list"]
 
 
 async def test_refused_network_powers_the_vm_off(settings, paths):
@@ -232,6 +299,18 @@ def test_real_runner_timeout_error_does_not_contain_the_arguments():
         default_runner([sys.executable, "-c", "import time; time.sleep(5)", "-gp", PASSWORD], 0.3)
     assert PASSWORD not in str(exc.value) and "did not finish within" in str(exc.value)
     assert exc.value.__cause__ is None
+
+
+def test_real_runner_timeout_does_not_wait_for_child_inheriting_output_handles():
+    script = (
+        "import subprocess,sys,time; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(2)']); "
+        "time.sleep(5)"
+    )
+    started = time.monotonic()
+    with pytest.raises(VmwareError, match="did not finish within"):
+        default_runner([sys.executable, "-c", script], 0.2)
+    assert time.monotonic() - started < 1.5
 
 
 def test_real_runner_reports_a_missing_executable(tmp_path):

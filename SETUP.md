@@ -72,8 +72,8 @@ One-time VM preparation, by hand:
 1. Create the Windows VM in VMware Workstation and install **VMware Tools** in it.
 2. Set its network adapter to **Host-only** (or a custom isolated VMnet). Do not use NAT or bridged: the engine refuses those.
 3. Create a low-privilege local account in the guest (this is `VMWARE_GUEST_USER`) and log in with it once, so its profile and
-   Desktop folder exist. The sample is copied to that user's Desktop (`C:\Users\<user>\Desktop`). Nothing else to create;
-   set `VMWARE_GUEST_SAMPLE_DIR` only if you want a different folder (it must already exist).
+   Desktop folder exist. The sample is copied directly to that user's Desktop (`C:\Users\<user>\Desktop`); set
+   `VMWARE_GUEST_SAMPLE_DIR` only if you want to use another existing folder.
 4. Power the VM **off** and take a snapshot of it in that clean state. Its name is `VMWARE_WIN_SNAPSHOT`.
    Take the snapshot with the VM off: a snapshot taken while it is on restores as a running VM with its network
    already up, before the network check can stop it.
@@ -81,13 +81,14 @@ One-time VM preparation, by hand:
    a second check table (`dynamic analysis requirements check`) with `[OK]`/`[MISSING]` for each.
 
 What each run does: restore the snapshot, check the adapter type in the `.vmx`, start the VM (unless the restored snapshot is
-already running), wait for VMware Tools, copy the sample to the guest user's Desktop as `sentinel_<random>` (random name,
-no extension, so it shows as a plain file). Only one dynamic run uses the VM at a time. The VM is **left running with the sample in it** so you can look
+already running), wait for VMware Tools, copy the sample directly to the guest user's Desktop, and verify the file exists in the guest.
+The guest filename is `SENTINEL-sample` with the uploaded extension preserved (for example, `SENTINEL-sample.exe`).
+Only one dynamic run uses the VM at a time. The VM is **left running with the sample in it** so you can look
 at it; the next run restores the clean snapshot first.
 
 Know the limits: the guest password is passed to `vmrun` as a command-line argument (visible to other local users in the process list,
 so use a dedicated throwaway guest account); the network check reads only the adapter type and does not prove isolation;
-the copy is not hash-checked inside the guest. This was tested against a stand-in for `vmrun`, not real VMware.
+the file's existence is checked inside the guest but its contents are not hash-checked. This was tested against a stand-in for `vmrun`, not real VMware.
 
 ## 4. Frontend
 ```
@@ -120,6 +121,7 @@ Detect It Easy run automatically when `diec` is found (see section 3) and are sk
 | `authenticode: unavailable` on Linux | `oscrypto`/OpenSSL 3 bug, see the note in `backend/requirements.txt` |
 | Dynamic run fails with `dynamic_not_configured` | one of the `VMWARE_` settings is empty or wrong; the message names it |
 | Dynamic run fails with `network_not_isolated` | the VM's adapter is NAT/bridged; change it to Host-only, then retake the clean snapshot |
+| Dynamic run fails at `start_vm` with a vmrun timeout | If the VM did start, the engine checks its running state and continues; otherwise inspect the VMware UI and backend error before retrying |
 | Dynamic run fails at `wait_for_vmware_tools` | VMware Tools is not installed or not running in the snapshot, or the guest needs longer: raise `VMWARE_TOOLS_TIMEOUT_SECONDS` |
-| Dynamic run fails at `copy_sample_to_guest` | wrong guest user/password, the guest user never logged in (no Desktop folder yet), or `VMWARE_GUEST_SAMPLE_DIR` does not exist in the guest |
+| Dynamic run fails at `copy_sample_to_guest` | check `VMWARE_GUEST_USER`/`VMWARE_GUEST_PASSWORD` and confirm the guest user's Desktop (or configured destination folder) exists |
 | Upload rejected as unsupported | only types listed in `STORAGE_ALLOWED_FILE_TYPES` (currently `pe`) are accepted |

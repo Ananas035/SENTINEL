@@ -10,13 +10,13 @@ This is the layer between the API endpoints and the repositories, storage and jo
 4. Move the file into content-addressed storage, record the sample (deduplicated by SHA-256),
    create the run as queued, and hand it to the job runner. The call returns at once.
 
-Reads: `list`, `get` and `get_report` only return runs that belong to the requesting user. A run
-owned by someone else gives the same 404 as a run that does not exist, so ids cannot be probed.
+Reads and VM controls are scoped to runs that belong to the requesting user. A run owned by
+someone else gives the same 404 as a run that does not exist, so ids cannot be probed.
 `get` attaches the latest static result, dynamic result and report as separate fields.
 
 Dynamic options are checked against the DYNAMIC_ limits here (enabled profile and the allowed
-observation time range). The file name is only a sanitised display value; file type always
-comes from the file's contents.
+observation time range). The uploaded file name is sanitized before display and separately
+sanitized again before being used as the guest copy's filename; file type comes from its contents.
 """
 
 from __future__ import annotations
@@ -30,6 +30,8 @@ from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.engines.dynamic.engine import DynamicEngine
+from app.engines.dynamic.vmware import VmwareError
 from app.jobs.runner import JobRunner
 from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.result_repository import ResultRepository
@@ -49,6 +51,7 @@ class AnalysisService:
         results: ResultRepository,
         storage: SampleStorage,
         runner: JobRunner,
+        dynamic_engine: DynamicEngine | None = None,
     ) -> None:
         self._settings = settings
         self._analyses = analyses
@@ -56,6 +59,7 @@ class AnalysisService:
         self._results = results
         self._storage = storage
         self._runner = runner
+        self._dynamic_engine = dynamic_engine
 
     # ------------------------------------------------------------------ options
     def parse_options(self, mode: AnalysisMode, raw: str | None) -> dict[str, Any]:
@@ -160,3 +164,25 @@ class AnalysisService:
                 doc.get("error") or f"status={doc['status']} stage={doc['stage']}",
             )
         return report
+
+    async def stop_vm(self, analysis_id: str, owner_id: str) -> dict:
+        analysis = await self._analyses.get_for_owner(analysis_id, owner_id)
+        if analysis is None:
+            raise AppError("not_found", 404)
+        if analysis["mode"] != AnalysisMode.DYNAMIC.value:
+            raise AppError("not_dynamic", 409, "Only a dynamic analysis uses the sandbox VM")
+        if analysis["status"] in {AnalysisStatus.QUEUED.value, AnalysisStatus.RUNNING.value}:
+            raise AppError("analysis_in_progress", 409, "Wait for the dynamic run to finish before stopping the VM")
+        if self._dynamic_engine is None:
+            raise AppError("dynamic_not_available", 503, "The dynamic VM controller is not available")
+
+        try:
+            stopped = await self._dynamic_engine.stop_vm()
+        except VmwareError as exc:
+            error = str(exc)
+            if error.startswith("dynamic_vm_busy:"):
+                raise AppError("vm_busy", 409, error) from None
+            if error.startswith("vm_stop_not_configured:"):
+                raise AppError("vm_stop_not_configured", 503, error) from None
+            raise AppError("vm_stop_failed", 502, error) from None
+        return {"status": "stopped" if stopped else "already_stopped"}

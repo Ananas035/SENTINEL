@@ -23,10 +23,12 @@ from fastapi import Depends, Request
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.engines.dynamic.engine import DynamicEngine
 from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.result_repository import ResultRepository
 from app.repositories.sample_repository import SampleRepository
 from app.repositories.user_repository import UserRepository
+from app.schemas.common import AnalysisMode
 from app.services.analysis_service import AnalysisService
 from app.services.auth_service import AuthService
 
@@ -47,6 +49,7 @@ AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 def get_analysis_service(request: Request, settings: SettingsDep) -> AnalysisService:
     state = request.app.state
+    engine = state.engines.get(AnalysisMode.DYNAMIC)
     return AnalysisService(
         settings=settings,
         analyses=AnalysisRepository(state.db),
@@ -54,6 +57,7 @@ def get_analysis_service(request: Request, settings: SettingsDep) -> AnalysisSer
         results=ResultRepository(state.db),
         storage=state.storage,
         runner=state.runner,
+        dynamic_engine=engine if isinstance(engine, DynamicEngine) else None,
     )
 
 

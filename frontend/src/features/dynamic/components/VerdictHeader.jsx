@@ -3,18 +3,18 @@
  *
  * Prop: analysis (with its dynamic_result). It shows the dynamic verdict headline in a colour
  * tone (from dynamicMeta.js), the file name, whether the VM was cleaned up ("clean" is green,
- * any other value is red) and the processing status. Chips show the guest OS, execution
- * profile, run length and stop reason. Below are the backend's verdict reasons, the SHA-256
- * with a copy button and the analysis ID.
+ * any other value is red) and the processing status. Chips show the guest OS and that the
+ * sample was not executed. Below are the backend's verdict reasons, the SHA-256 with a copy
+ * button and the analysis ID.
  *
  * The verdict is the backend's. An unrecognised verdict value is shown as "Inconclusive" rather
  * than guessed, and missing fields show "unknown" or a dash. There is no numeric score and no
  * static verdict here: dynamic and static results are independent.
  */
-import { Activity, Clock, Cpu, MonitorCog, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
+import { Activity, MonitorCog, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
 import { Badge, CopyButton } from '../../../components/ui.jsx';
-import { formatDuration, titleCase, TONE, truncateMiddle } from '../../../lib/format.js';
-import { DYNAMIC_VERDICT_UI, runSeconds } from '../dynamicMeta.js';
+import { titleCase, TONE, truncateMiddle } from '../../../lib/format.js';
+import { DYNAMIC_VERDICT_UI } from '../dynamicMeta.js';
 
 const ICON = { danger: ShieldAlert, warn: ShieldAlert, safe: ShieldCheck, muted: ShieldQuestion };
 
@@ -32,7 +32,6 @@ export default function VerdictHeader({ analysis }) {
   const ui = DYNAMIC_VERDICT_UI[result.dynamic_verdict] || DYNAMIC_VERDICT_UI.inconclusive;
   const tone = TONE[ui.tone];
   const Icon = ICON[ui.tone];
-  const seconds = runSeconds(result);
   const env = result.environment || {};
 
   return (
@@ -62,9 +61,7 @@ export default function VerdictHeader({ analysis }) {
 
           <div className="mt-4 flex flex-wrap gap-2">
             <Chip icon={MonitorCog}>{titleCase(env.guest_os || 'windows')} guest</Chip>
-            <Chip icon={Activity}>{titleCase(analysis.options?.execution_profile || 'windows-auto')}</Chip>
-            <Chip icon={Clock}>{seconds != null ? formatDuration(seconds * 1000) : '—'} run</Chip>
-            <Chip icon={Cpu}>stop: {titleCase(result.stop_reason || 'unknown')}</Chip>
+            <Chip icon={Activity}>Sample not executed</Chip>
           </div>
 
           {result.verdict_reasons?.length ? (

@@ -20,7 +20,7 @@ export default function NetworkTab({ network }) {
       <EmptyState
         icon={Network}
         title="Network traffic not collected"
-        description="No packet capture was analysed for this run, so absence of network findings means nothing."
+        description="The sample was not executed and network telemetry is not configured, so no network activity was collected."
       />
     );
   }

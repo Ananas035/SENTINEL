@@ -60,6 +60,7 @@ function upload({ file, mode, options, onProgress, signal }) {
 export const analysesApi = {
   upload,
   get: (id) => request(`/api/analyses/${encodeURIComponent(id)}`),
+  stopVm: (id) => request(`/api/analyses/${encodeURIComponent(id)}/stop-vm`, { method: 'POST' }),
   report: (id) => request(`/api/analyses/${encodeURIComponent(id)}/report`),
   list: (limit = 50) => request(`/api/analyses?limit=${encodeURIComponent(limit)}`),
 };

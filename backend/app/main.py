@@ -74,6 +74,7 @@ def create_app(
         app.state.db = database
         app.state.storage = SampleStorage(settings.storage)
         active_engines = engines if engines is not None else build_engines(settings, database)
+        app.state.engines = active_engines
         app.state.runner = InProcessRunner(AnalysisPipeline(analyses, active_engines))
         log.info("sentinel_started", extra={"env": settings.app.env})
         try:

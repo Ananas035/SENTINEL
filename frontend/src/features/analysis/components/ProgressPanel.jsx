@@ -8,8 +8,7 @@
  *
  * The percentage is only an estimate based on the stage position, and it is capped at 95% so
  * the bar never claims completion before the backend reports it. This panel does not poll;
- * fresh data comes from the useAnalysis hook. The stage hints are fixed text. Dynamic runs
- * also show a note that they use a fixed observation window and can take a few minutes.
+ * fresh data comes from the useAnalysis hook. The stage hints are fixed text.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Clock3, Loader2, Radio, Timer } from 'lucide-react';
@@ -17,6 +16,7 @@ import { Badge, Card, CardHeader, CopyButton, ProgressBar } from '../../../compo
 import {
   formatDuration,
   MODE_META,
+  parseDateTime,
   stageLabel,
   stepsForMode,
   truncateMiddle,
@@ -28,17 +28,12 @@ const STEP_HINTS = {
   static_analysis: 'pefile headers, section entropy, imports and Detect It Easy signatures.',
   static_complete: 'Static findings normalised and scored deterministically.',
   dynamic_analysis: 'Acquiring the single global sandbox lock.',
-  vm_prepare: 'Stopping any running guest before the snapshot revert.',
-  reverting_snapshot: 'Restoring the clean Sysmon snapshot.',
+  vm_prepare: 'Preparing the VM and checking its network adapter.',
+  reverting_snapshot: 'Restoring the clean snapshot.',
   starting_vm: 'Booting the isolated Windows guest.',
   waiting_for_tools: 'Waiting for the VMware Tools handshake.',
-  staging_sample: 'Copying the sample from host to guest (copyFileFromHostToGuest).',
-  launching_sample: 'Launching the sample in the interactive guest session.',
-  observing:
-    'Fixed observation window. Sysmon is recording process, network, file and registry activity.',
-  exporting_telemetry:
-    'Exporting the Sysmon Operational channel and copying the EVTX back to the host.',
-  dynamic_complete: 'Parsing Sysmon telemetry and evaluating host rules and the coverage gate.',
+  staging_sample: 'Copying the uploaded sample to the guest desktop.',
+  dynamic_complete: 'The VM is running with the sample staged. The sample was not executed.',
   reporting: 'Building the deterministic report, graph and recommendations.',
   completed: 'Results stored and available.',
 };
@@ -59,8 +54,9 @@ export default function ProgressPanel({ analysis }) {
     ((currentIndex + (stageKnown ? 0.5 : 0)) / steps.length) * 100,
   );
 
-  const start = new Date(analysis.started_at || analysis.created_at || Date.now());
-  const end = analysis.completed_at ? new Date(analysis.completed_at) : new Date(now);
+  const start =
+    parseDateTime(analysis.started_at || analysis.created_at) || new Date(now);
+  const end = parseDateTime(analysis.completed_at) || new Date(now);
   const elapsed = end.getTime() - start.getTime();
 
   const modeMeta = MODE_META[analysis.mode] || { label: analysis.mode };
@@ -177,8 +173,8 @@ export default function ProgressPanel({ analysis }) {
 
         {analysis.mode !== 'static' ? (
           <p className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200/80">
-            Dynamic runs use a fixed observation window and can take a few minutes.
-            Keep the VMware console visible if you want to watch the sample execute.
+            This run restores and boots the VM, then stages the sample. It does not launch the sample,
+            collect telemetry, or provide a live browser console.
           </p>
         ) : null}
 
@@ -190,7 +186,7 @@ export default function ProgressPanel({ analysis }) {
           <div className="rounded-lg border border-white/[0.06] bg-white/[0.015] px-3 py-2">
             <p className="text-slate-500">Submitted</p>
             <p className="mt-0.5 font-mono text-[10px] text-slate-300">
-              {new Date(analysis.created_at || Date.now()).toLocaleTimeString()}
+              {parseDateTime(analysis.created_at || Date.now())?.toLocaleTimeString() || '—'}
             </p>
           </div>
           <div className="col-span-2 rounded-lg border border-white/[0.06] bg-white/[0.015] px-3 py-2 sm:col-span-1">

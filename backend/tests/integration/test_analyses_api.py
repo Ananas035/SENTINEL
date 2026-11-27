@@ -150,6 +150,7 @@ def test_owner_isolation(make_client):
         c2.post("/api/auth/register", json={"name": "B", "email": "b@example.com", "password": PASSWORD})
         assert c2.get(f"/api/analyses/{created['analysis_id']}").status_code == 404
         assert c2.get(f"/api/analyses/{created['analysis_id']}/report").status_code == 404
+        assert c2.post(f"/api/analyses/{created['analysis_id']}/stop-vm").status_code == 404
         assert c2.get("/api/analyses").json()["items"] == []
     finally:
         c2.__exit__(None, None, None)

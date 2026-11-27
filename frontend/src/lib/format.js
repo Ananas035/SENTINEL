@@ -30,10 +30,18 @@ export function formatBytes(bytes) {
   return `${scaled.toFixed(decimals)} ${units[index]}`;
 }
 
+export function parseDateTime(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const hasTimezone = typeof value === 'string' && /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value);
+  const normalized =
+    typeof value === 'string' && value.includes('T') && !hasTimezone ? `${value}Z` : value;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function formatDateTime(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
+  const date = parseDateTime(value);
+  if (!date) return '—';
   return date.toLocaleString(undefined, {
     year: 'numeric',
     month: 'short',
@@ -45,9 +53,8 @@ export function formatDateTime(value) {
 }
 
 export function relativeTime(value) {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
+  const date = parseDateTime(value);
+  if (!date) return '—';
   const diff = Date.now() - date.getTime();
   if (diff < 0) return 'just now';
   const seconds = Math.floor(diff / 1000);
@@ -101,7 +108,7 @@ export const MODE_META = {
   dynamic: {
     label: 'Dynamic analysis',
     short: 'Dynamic',
-    description: 'Run the sample in an isolated Windows VM and watch what it does.',
+    description: 'Restore and boot an isolated Windows VM, then stage the sample without executing it.',
   },
 };
 
@@ -234,10 +241,7 @@ export const STAGE_LABELS = {
   starting_vm: 'Starting virtual machine',
   waiting_for_tools: 'Waiting for VMware Tools',
   staging_sample: 'Staging sample in guest',
-  launching_sample: 'Launching sample',
-  observing: 'Observing behaviour',
-  exporting_telemetry: 'Exporting Sysmon telemetry',
-  dynamic_complete: 'Dynamic analysis complete',
+  dynamic_complete: 'VM prepared',
   reporting: 'Generating report',
   engine_unavailable: 'Engine not installed',
   completed: 'Completed',
@@ -255,9 +259,6 @@ const DYNAMIC_STEPS = [
   'starting_vm',
   'waiting_for_tools',
   'staging_sample',
-  'launching_sample',
-  'observing',
-  'exporting_telemetry',
   'dynamic_complete',
 ];
 
@@ -266,7 +267,10 @@ const STATIC_STEPS = ['static_analysis', 'static_complete'];
 export function stepsForMode(mode) {
   const steps = ['queued', 'starting'];
   if (mode === 'static') steps.push(...STATIC_STEPS);
-  if (mode === 'dynamic') steps.push(...DYNAMIC_STEPS);
+  if (mode === 'dynamic') {
+    steps.push(...DYNAMIC_STEPS, 'completed');
+    return steps;
+  }
   steps.push('reporting', 'completed');
   return steps;
 }

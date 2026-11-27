@@ -7,6 +7,7 @@ Routes (all under /api/analyses, all require a signed-in user):
 - GET ""                   list the current user's runs, newest first (limit 1 to 200).
 - GET "/{analysis_id}"     one run with its status, stage and results.
 - GET "/{analysis_id}/report"  the generated report for that run.
+- POST "/{analysis_id}/stop-vm"  gracefully stop the VM for a completed/failed dynamic run.
 
 These functions are thin: they pass the request to `AnalysisService`, which does the
 validation, storage and ownership checks. A user can only see their own runs; the owner id
@@ -60,3 +61,8 @@ async def get_analysis(analysis_id: str, user: CurrentUser, service: AnalysisSer
 @router.get("/{analysis_id}/report")
 async def get_report(analysis_id: str, user: CurrentUser, service: AnalysisServiceDep):
     return await service.get_report(analysis_id, user["user_id"])
+
+
+@router.post("/{analysis_id}/stop-vm")
+async def stop_vm(analysis_id: str, user: CurrentUser, service: AnalysisServiceDep):
+    return await service.stop_vm(analysis_id, user["user_id"])

@@ -29,8 +29,8 @@ const MODES = [
     to: '/analyze/dynamic',
     icon: Activity,
     title: 'Dynamic analysis',
-    tagline: 'Run it in an isolated VM',
-    points: ['Process tree and behaviour findings', 'Verdict with coverage gate', 'Live console for interactive runs (planned)'],
+    tagline: 'Stage it in an isolated VM',
+    points: ['Restore snapshot and boot the VM', 'Copy the sample to the guest desktop', 'Execution, telemetry and live console not set up yet'],
   },
 ];
 

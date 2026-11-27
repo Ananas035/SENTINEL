@@ -1,9 +1,8 @@
 """End-to-end tests of the dynamic engine through the HTTP API, using a vmrun stand-in.
 
 Each test uploads a PE in dynamic mode and waits for the run to finish. Covered:
-  - Success: the run completes; vmrun is called in the order restore snapshot, list, start,
-    check VMware Tools, copy; the stored result has the steps, verdict `inconclusive`, the gaps
-    in coverage, a random guest file name (not the uploaded name), and no host path anywhere.
+  - Success: the run completes; vmrun restores the snapshot, starts the VM, waits for Tools,
+    copies the sample using its sanitized uploaded name, and verifies it exists in the guest.
   - A VM that is already running (snapshot taken powered on) is not started again.
   - Any failing step fails the run with the step name in the error, no stored result, and no
     password or host path in the error.
@@ -78,13 +77,15 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
     doc = finish(dynamic_client(stub))
     assert doc["status"] == "completed" and doc["error"] is None
 
-    assert stub.commands == ["revertToSnapshot", "list", "start", "checkToolsState", "copyFileFromHostToGuest"]
+    assert stub.commands == [
+        "revertToSnapshot", "list", "start", "checkToolsState",
+        "copyFileFromHostToGuest", "fileExistsInGuest",
+    ]
     assert stub.calls[0][-2:] == [str(vmx), "clean-base"]
-    copy = stub.calls[-1]
+    copy = next(call for call in stub.calls if VmrunStub.command_of(call) == "copyFileFromHostToGuest")
     host_source, guest_target = copy[-2], copy[-1]
     assert host_source.endswith(doc["sample_id"]) and "data" in host_source  # the stored, hash-named sample
-    assert guest_target.startswith("C:\\Users\\analyst\\Desktop\\sentinel_") and "." not in guest_target.rsplit("\\", 1)[1]
-    assert SAMPLE_NAME not in guest_target
+    assert guest_target == "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
 
     r = doc["dynamic_result"]
     assert [s["name"] for s in r["steps"]] == [
@@ -134,6 +135,27 @@ def test_copy_failure_after_retries_fails_the_run(dynamic_client, vm):
     assert stub.commands.count("copyFileFromHostToGuest") == 5
 
 
+def test_copy_is_reported_failed_if_guest_verification_fails(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx), fail_on={"fileExistsInGuest": (1, "Error: file not found")})
+    doc = finish(dynamic_client(stub))
+    assert doc["status"] == "failed" and doc["error"].startswith("copy_sample_to_guest:")
+    assert stub.commands.count("fileExistsInGuest") == 5
+
+
+def test_stop_vm_endpoint_gracefully_stops_the_sandbox(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx))
+    client = dynamic_client(stub)
+    doc = finish(client)
+
+    response = client.post(f"/api/analyses/{doc['analysis_id']}/stop-vm")
+
+    assert response.status_code == 200 and response.json() == {"status": "stopped"}
+    assert stub.commands[-3:] == ["list", "stop", "list"]
+    assert stub.calls[-2][-1] == "soft"
+
+
 def test_nat_adapter_is_refused_and_the_vm_is_powered_off(dynamic_client, vm):
     _, vmx = vm
     vmx.write_text('ethernet0.present = "TRUE"\nethernet0.connectionType = "nat"\n')
@@ -159,7 +181,13 @@ def test_two_runs_never_use_the_vm_at_the_same_time(dynamic_client, vm):
     ids = [upload(client, mode="dynamic").json()["analysis_id"] for _ in range(2)]
     for analysis_id in ids:
         wait_for(client, analysis_id, lambda d: d["status"] in ("completed", "failed"), timeout=10)
-    one_run = ["revertToSnapshot", "list", "start", "checkToolsState", "copyFileFromHostToGuest"]
+    one_run = [
+        "revertToSnapshot", "list", "start", "checkToolsState",
+        "copyFileFromHostToGuest", "fileExistsInGuest",
+    ]
     # the second run restores the snapshot (the stub keeps the VM running, so it skips start)
-    assert stub.commands[:5] == one_run
-    assert stub.commands[5:] == ["revertToSnapshot", "list", "checkToolsState", "copyFileFromHostToGuest"]
+    assert stub.commands[:len(one_run)] == one_run
+    assert stub.commands[len(one_run):] == [
+        "revertToSnapshot", "list", "checkToolsState",
+        "copyFileFromHostToGuest", "fileExistsInGuest",
+    ]

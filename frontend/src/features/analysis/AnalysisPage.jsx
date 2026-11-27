@@ -13,8 +13,10 @@
  * as plain text. It always says that a failed run has no verdict and is never reported as clean.
  * This page decides nothing about the sample; it only displays what the backend returned.
  */
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, XOctagon } from 'lucide-react';
+import { ArrowLeft, Loader2, Power, XOctagon } from 'lucide-react';
+import { analysesApi } from '../../api/analyses.js';
 import { useAnalysis } from './useAnalysis.js';
 import AnalysisResultView from './AnalysisResultView.jsx';
 import ProgressPanel from './components/ProgressPanel.jsx';
@@ -43,15 +45,61 @@ function FailedPanel({ analysis }) {
   );
 }
 
+function StopVmButton({ analysisId }) {
+  const [stopping, setStopping] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  const stopVm = async () => {
+    setStopping(true);
+    setFeedback(null);
+    setFailed(false);
+    try {
+      const result = await analysesApi.stopVm(analysisId);
+      setFeedback(result.status === 'stopped' ? 'VM stopped.' : 'VM was already stopped.');
+    } catch (error) {
+      setFailed(true);
+      setFeedback(error.message || 'Could not stop the VM.');
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <button
+        type="button"
+        onClick={stopVm}
+        disabled={stopping}
+        title="Gracefully shut down the analysis VM"
+        className="inline-flex items-center gap-2 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:cursor-wait disabled:opacity-60"
+      >
+        {stopping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />}
+        {stopping ? 'Stopping VM…' : 'Stop VM'}
+      </button>
+      {feedback ? (
+        <span role={failed ? 'alert' : 'status'} className={`text-xs ${failed ? 'text-rose-300' : 'text-emerald-300'}`}>
+          {feedback}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export default function AnalysisPage() {
   const { analysisId } = useParams();
   const { analysis, error } = useAnalysis(analysisId);
 
   return (
     <div className="space-y-6">
-      <Link to="/analyses" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white">
-        <ArrowLeft className="h-3.5 w-3.5" /> History
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link to="/analyses" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white">
+          <ArrowLeft className="h-3.5 w-3.5" /> History
+        </Link>
+        {analysis?.mode === 'dynamic' && ['completed', 'failed'].includes(analysis.status) ? (
+          <StopVmButton analysisId={analysis.analysis_id} />
+        ) : null}
+      </div>
 
       {error ? (
         <ErrorBanner title={error.status === 404 ? 'Analysis not found' : 'Could not load analysis'} message={error.message} />

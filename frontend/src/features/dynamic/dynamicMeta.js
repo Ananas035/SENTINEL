@@ -5,7 +5,6 @@
  *   - DYNAMIC_VERDICT_UI: headline text and colour tone for each of the four dynamic verdicts
  *     (malicious, suspicious, no_threats_detected, inconclusive).
  *   - SEVERITY_ORDER and SEVERITY_TONE: how finding severities are sorted and coloured.
- *   - runSeconds(result): run length from the start and end times, or null if either is missing.
  *   - buildProcessForest(tree): turns the flat process nodes and parent-to-child edges into a
  *     lookup map, a children map and a list of root processes (the sample's root comes first).
  *     Edges that point to unknown processes are ignored.
@@ -29,11 +28,6 @@ export const SEVERITY_TONE = {
   low: 'info',
   info: 'muted',
 };
-
-export function runSeconds(result) {
-  if (!result?.started_at || !result?.completed_at) return null;
-  return Math.max(0, (new Date(result.completed_at) - new Date(result.started_at)) / 1000);
-}
 
 /** Build a parent -> children map and an ordered root list from nodes + edges. */
 export function buildProcessForest(tree) {
