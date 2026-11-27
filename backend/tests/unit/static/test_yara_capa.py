@@ -124,6 +124,19 @@ def test_capa_skipped_for_documents(tmp_path):
     assert out.record.status == "skipped"
 
 
+def test_capa_timeout_has_headroom_over_tool_timeout():
+    s = StaticSettings(capa_timeout_seconds=120)
+    assert CapaAnalyzer().timeout(s) >= 150
+
+
+def test_run_tool_timeout_kills_process_and_raises_tool_timeout():
+    import sys
+    from app.utils.tools import ToolTimeout, run_tool
+
+    with pytest.raises(ToolTimeout, match="timed out after"):
+        run_tool([sys.executable, "-c", "import time; time.sleep(10)"], 0.2, 1024, "slow_py")
+
+
 @pytest.mark.skipif(
     not REAL_CAPA, reason="capa and its rules folder not found (STATIC_CAPA_PATH and STATIC_CAPA_RULES_DIR)"
 )

@@ -129,6 +129,8 @@ class StringIocAnalyzer(Analyzer):
         raw = {
             "string_count": len(strings),
             "truncated": truncated,
+            "url_count": len(urls),
+            "ipv4_count": len(ips),
             "urls": urls[:100],
             "ipv4": ips[:100],
             "sample": strings[:50],

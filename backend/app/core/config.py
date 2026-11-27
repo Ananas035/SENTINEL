@@ -223,11 +223,11 @@ class StaticSettings(_Group):
     # --- Limits
     yara_timeout_seconds: int = Field(default=60, gt=0)
     yara_max_matches: int = Field(default=50, gt=0)
-    capa_timeout_seconds: int = Field(default=300, gt=0)
+    capa_timeout_seconds: int = Field(default=600, gt=0)
     die_timeout_seconds: int = Field(default=60, gt=0)
     analyzer_timeout_seconds: int = Field(default=60, gt=0)
     # Bounds for the streaming string extractor (memory-safety caps).
-    strings_max_count: int = Field(default=5000, gt=0)
+    strings_max_count: int = Field(default=200000, gt=0)
     strings_max_length: int = Field(default=512, gt=0)
     strings_min_length: int = Field(default=5, gt=0)
 

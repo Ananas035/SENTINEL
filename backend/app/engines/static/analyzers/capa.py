@@ -123,7 +123,7 @@ class CapaAnalyzer(Analyzer):
         return "capa analyzes executables only"
 
     def timeout(self, settings: StaticSettings) -> float:
-        return settings.capa_timeout_seconds + 15
+        return settings.capa_timeout_seconds + 30
 
     def check_available(self, settings: StaticSettings) -> str | None:
         if not settings.capa_path:

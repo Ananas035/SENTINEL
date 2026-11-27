@@ -138,3 +138,22 @@ def test_authenticode_signed_but_verifier_broken_is_unavailable(monkeypatch):
     monkeypatch.setattr(pe_module, "verify_signature", boom)
     out = run(AuthenticodeAnalyzer(), ctx(FIXTURES / "benign_t32.exe"))
     assert out.record.status == "unavailable" and out.outcome.findings == []
+
+
+def test_open_signed_pe_supports_installed_signify():
+    with open(FIXTURES / "benign_t32.exe", "rb") as fh:
+        signed = pe_module._open_signed_pe(fh)
+    assert hasattr(signed, "explain_verify")
+
+
+def test_pe_structure_and_imports_include_enriched_raw_metadata(suspicious_pe):
+    struct_out = run(PeStructureAnalyzer(), ctx(suspicious_pe))
+    raw_struct = struct_out.outcome.raw
+    assert raw_struct["pe_format"] in ("PE32", "PE64")
+    assert isinstance(raw_struct["file_entropy"], float) and raw_struct["file_entropy"] > 0
+    assert all("readable" in sec for sec in raw_struct["sections"])
+
+    imp_out = run(PeImportAnalyzer(), ctx(suspicious_pe))
+    raw_imp = imp_out.outcome.raw
+    assert raw_imp["total_functions"] >= 4
+    assert any("functions" in entry and "VirtualAllocEx" in entry["functions"] for entry in raw_imp["imports"])

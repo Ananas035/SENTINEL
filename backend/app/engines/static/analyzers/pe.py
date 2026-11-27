@@ -42,7 +42,7 @@ import pefile
 
 from app.engines.static.analyzers.base import Analyzer, AnalyzerContext, AnalyzerOutcome
 from app.schemas.static import AnalyzerStatus, Evidence, Finding, Polarity
-from app.utils.entropy import shannon_entropy
+from app.utils.entropy import file_shannon_entropy, shannon_entropy
 from app.utils.text import safe_decode
 
 
@@ -85,12 +85,48 @@ def describe_sections(pe) -> list[dict]:
                 "virtual_size": int(s.Misc_VirtualSize),
                 "entropy": round(shannon_entropy(raw), 4) if raw else 0.0,
                 "data_len": len(raw),
+                "readable": bool(flags & 0x40000000),
                 "executable": bool(flags & 0x20000000),
                 "writable": bool(flags & 0x80000000),
                 "read_error": read_error,
             }
         )
     return sections
+
+
+def _pe_resources(pe) -> list[dict]:
+    """Summarize PE resource directory types and counts without reading full resource payloads."""
+    directory = getattr(pe, "DIRECTORY_ENTRY_RESOURCE", None)
+    if not directory or not getattr(directory, "entries", None):
+        return []
+    out: list[dict] = []
+    for entry in directory.entries[:30]:
+        if getattr(entry, "name", None):
+            rtype = str(entry.name)
+        else:
+            rtype = pefile.RESOURCE_TYPE.get(entry.id, f"ID_{entry.id}")
+        sub = getattr(entry, "directory", None)
+        count = len(getattr(sub, "entries", []) or []) if sub else 1
+        out.append({"type": rtype, "count": count})
+    return out
+
+
+def _pe_overlay(pe, path: Path) -> dict | None:
+    """Return overlay offset, byte size and entropy when trailing data exists past PE sections."""
+    try:
+        offset = pe.get_overlay_data_start_offset()
+    except Exception:  # noqa: BLE001
+        return None
+    if offset is None or offset < 0:
+        return None
+    size = path.stat().st_size - offset
+    if size <= 0:
+        return None
+    return {
+        "offset": f"0x{offset:X}",
+        "size": int(size),
+        "entropy": round(file_shannon_entropy(path, offset), 4),
+    }
 
 
 class InvalidPeError(ValueError):
@@ -126,6 +162,7 @@ class PeStructureAnalyzer(Analyzer):
                 is_dotnet = False
             sections = describe_sections(pe)
             raw = {
+                "pe_format": "PE64" if pe.OPTIONAL_HEADER.Magic == 0x20B else "PE32",
                 "machine": MACHINE_TYPES.get(pe.FILE_HEADER.Machine, f"0x{pe.FILE_HEADER.Machine:04x}"),
                 "subsystem": SUBSYSTEMS.get(pe.OPTIONAL_HEADER.Subsystem, str(pe.OPTIONAL_HEADER.Subsystem)),
                 "compile_timestamp": compile_ts,
@@ -133,8 +170,11 @@ class PeStructureAnalyzer(Analyzer):
                 "image_base": f"0x{pe.OPTIONAL_HEADER.ImageBase:X}",
                 "is_dotnet": is_dotnet,
                 "is_dll": bool(pe.FILE_HEADER.Characteristics & 0x2000),
+                "file_entropy": round(file_shannon_entropy(ctx.sample_path), 4),
                 "section_count": len(sections),
                 "sections": sections,
+                "overlay": _pe_overlay(pe, ctx.sample_path),
+                "resources": _pe_resources(pe),
                 "parser_warnings": pe.get_warnings()[:20],
             }
         return AnalyzerOutcome(raw=raw, detections_count=0, versions={"pefile": _pefile_version()})
@@ -261,8 +301,9 @@ class PeImportAnalyzer(Analyzer):
         ]
         raw = {
             "dll_count": len(imports),
+            "total_functions": sum(len(f) for f in imports.values()),
             "imports": [
-                {"dll": d, "count": len(f)} for d, f in imports.items()
+                {"dll": d, "count": len(f), "functions": f[:100]} for d, f in imports.items()
             ],  # list: DLL names contain dots (unsafe as Mongo keys)
             "suspicious_imports": matched[:100],
         }
@@ -335,12 +376,71 @@ def has_signature(path: Path) -> bool:
         return bool(d.VirtualAddress and d.Size)
 
 
+def _open_signed_pe(fh):
+    """Open a PE stream with signify across both 0.9+ (AuthenticodeFile) and older SignedPEFile exports."""
+    try:
+        from signify.authenticode import AuthenticodeFile
+
+        return AuthenticodeFile.from_stream(fh)
+    except ImportError:
+        try:
+            from signify.authenticode.signed_file import SignedPEFile
+
+            return SignedPEFile(fh)
+        except ImportError:
+            from signify.authenticode import SignedPEFile
+
+            return SignedPEFile(fh)
+
+
+def _signify_version() -> str:
+    try:
+        import signify
+
+        return getattr(signify, "__version__", "unknown")
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+def _extract_signer_info(path: Path) -> dict:
+    """Best-effort extraction of signer certificate metadata from an Authenticode PE."""
+    try:
+        with open(path, "rb") as fh:
+            signed = _open_signed_pe(fh)
+            for sig in signed.iter_embedded_signatures():
+                serial = sig.signer_info.serial_number
+                issuer = getattr(sig.signer_info, "issuer", None)
+                issuer_dn = getattr(issuer, "dn", str(issuer)) if issuer else None
+                signer_cert = next(
+                    (c for c in sig.certificates if c.serial_number == serial), None
+                )
+                subject_dn = signer_cert.subject.dn if signer_cert else None
+                valid_from = (
+                    signer_cert.valid_from.isoformat().replace("+00:00", "Z")
+                    if signer_cert and getattr(signer_cert, "valid_from", None)
+                    else None
+                )
+                valid_to = (
+                    signer_cert.valid_to.isoformat().replace("+00:00", "Z")
+                    if signer_cert and getattr(signer_cert, "valid_to", None)
+                    else None
+                )
+                return {
+                    "signer_subject": subject_dn,
+                    "signer_issuer": issuer_dn,
+                    "valid_from": valid_from,
+                    "valid_to": valid_to,
+                    "program_name": sig.signer_info.program_name,
+                }
+    except Exception:  # noqa: BLE001
+        return {}
+    return {}
+
+
 def verify_signature(path: Path) -> tuple[str, str]:
     """Verify with signify. Returns (state, detail). Raises ImportError/OSError if signify is unusable."""
-    from signify.authenticode import SignedPEFile  # lazy: may be broken on some hosts
-
     with open(path, "rb") as fh:
-        signed = SignedPEFile(fh)
+        signed = _open_signed_pe(fh)
         result, exc = signed.explain_verify()
     name = getattr(result, "name", str(result)).upper()
     detail = f"{name}" + (f": {exc}" if exc else "")
@@ -359,11 +459,15 @@ class AuthenticodeAnalyzer(Analyzer):
     applies_to = frozenset({"pe"})
 
     def run(self, ctx: AnalyzerContext) -> AnalyzerOutcome:
+        signer_info: dict = {}
+        versions: dict[str, str] = {}
         if not has_signature(ctx.sample_path):
             state, detail = "unsigned", "no security directory"
         else:
             try:
                 state, detail = verify_signature(ctx.sample_path)
+                versions["signify"] = _signify_version()
+                signer_info = _extract_signer_info(ctx.sample_path)
             except ImportError as exc:
                 return AnalyzerOutcome(
                     AnalyzerStatus.unavailable,
@@ -387,4 +491,10 @@ class AuthenticodeAnalyzer(Analyzer):
         )
         status = AnalyzerStatus.partial if state == "verification_error" else AnalyzerStatus.success
         reason = detail if status == AnalyzerStatus.partial else None
-        return AnalyzerOutcome(status, [finding], reason=reason, raw={"state": state, "detail": detail})
+        return AnalyzerOutcome(
+            status,
+            [finding],
+            reason=reason,
+            raw={"state": state, "detail": detail, "signature_present": state != "unsigned", **signer_info},
+            versions=versions,
+        )
