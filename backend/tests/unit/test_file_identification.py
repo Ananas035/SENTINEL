@@ -1,4 +1,11 @@
-"""Tests magic-byte file type identification."""
+"""Tests magic-byte file type identification (services/file_identification.py).
+
+Each test writes bytes to a temporary file and checks the detected type: PE (needs the "MZ"
+header and a valid PE signature, so "MZ" alone is not PE), ELF, PDF, OLE and OOXML Office
+files (a zip counts as OOXML only if it has Office parts), and that a plain zip or text file is
+not recognised. A file named .pdf that contains PE bytes is still identified as PE, so the file
+name never decides the type. No external tools or database are used.
+"""
 
 from app.schemas.common import FileType
 from app.services.file_identification import identify

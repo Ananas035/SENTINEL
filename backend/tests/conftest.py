@@ -1,4 +1,19 @@
-"""Shared test fixtures: settings, in-memory database, app client, sample file builders."""
+"""Shared pytest fixtures and sample builders used by the whole test suite.
+
+pytest loads this file automatically; tests also import PASSWORD, make_pe and make_ooxml
+from here. It provides:
+  - settings: a Settings object for tests (APP_ENV=test, a throwaway secret key, a temporary
+    data folder, a 4 KB upload limit, only PE uploads allowed). Values are set with monkeypatch,
+    so nothing leaks into the real environment or your .env file.
+  - db: an in-memory fake MongoDB (mongomock-motor), database name "sentinel_test".
+  - make_client / client / auth_client: build the real app with that database and wrap it in a
+    TestClient. make_client(engines=...) lets a test inject its own engines; auth_client is
+    already registered and logged in as "Ada". Clients are closed after each test.
+  - make_pe(): a tiny fake PE that passes magic-byte identification but is NOT parseable by
+    pefile. make_ooxml(): a minimal zip with the parts that identify an Office (OOXML) file.
+Limit: mongomock is a stand-in, not a real MongoDB, so it can hide differences from the real
+server. No network and no real malware are used.
+"""
 
 from __future__ import annotations
 

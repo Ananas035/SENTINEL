@@ -1,7 +1,17 @@
-"""Upload -> StaticEngine -> stored StaticResult, through the HTTP API.
+"""End-to-end tests: upload -> StaticEngine -> stored StaticResult, through the HTTP API.
 
-Tests that need the real Detect It Easy are skipped where `diec` is not installed. The rest run the same
-pipeline with DIE genuinely absent, which is the real "required analyzer unavailable" path.
+Each test builds the real app and waits for the run to finish. Covered:
+  - Missing DIE or YARA rules can never give a benign verdict: the result is
+    insufficient_evidence with a provisional score and the gap listed in the coverage.
+  - A YARA rule written by the test matches the real benign_t32.exe and the match is stored,
+    with the ruleset version recorded.
+  - A synthetic suspicious PE (process-injection and download imports, high-entropy section)
+    is flagged, but stays provisional while DIE is unavailable.
+  - A file that passes the magic-byte check but cannot be parsed gives insufficient_evidence
+    and no score, not a crash.
+Tests are kept hermetic: capa is pointed at a missing path and the YARA rules folder is set per
+test. The test that needs the real Detect It Easy is skipped when `diec` is not installed, so
+the real-DIE path has not been exercised in the development environment. Uses mongomock.
 """
 
 from pathlib import Path
@@ -10,14 +20,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings, StaticSettings
-from app.engines.static.analyzers.die import find_diec
 from app.main import create_app
+from app.utils.tools import configured_file
 from tests.conftest import PASSWORD, make_pe
 from tests.helpers.pe_builder import build_pe
 from tests.integration.test_analyses_api import upload, wait_for
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-REAL_DIEC = find_diec(StaticSettings().diec_path, StaticSettings().external_dir)
+REAL_DIEC = configured_file(StaticSettings().diec_path)
 needs_diec = pytest.mark.skipif(REAL_DIEC is None, reason="diec not installed")
 
 
@@ -30,9 +40,7 @@ def make_app(tmp_path, monkeypatch, db):
         monkeypatch.setenv("STORAGE_MAX_UPLOAD_BYTES", str(5 * 1024 * 1024))
         monkeypatch.setenv("STORAGE_ALLOWED_FILE_TYPES", "pe")
         if not with_real_die:
-            # No diec anywhere: explicit path nonexistent, empty external dir, empty PATH.
-            monkeypatch.setenv("STATIC_DIEC_PATH", str(tmp_path / "no-diec"))
-            monkeypatch.setenv("STATIC_EXTERNAL_DIR", str(tmp_path / "empty"))
+            monkeypatch.setenv("STATIC_DIEC_PATH", str(tmp_path / "no-diec"))  # path that does not exist
         monkeypatch.setenv("STATIC_CAPA_PATH", str(tmp_path / "no-capa"))  # keep these tests hermetic
         monkeypatch.setenv("STATIC_YARA_RULES_DIR", yara_rules or str(tmp_path / "no-yara-rules"))
         client = TestClient(create_app(Settings(), db=db))
@@ -99,8 +107,12 @@ def test_unparseable_pe_is_insufficient_evidence_not_a_crash(make_app):
 
 
 @needs_diec
-def test_real_die_completes_required_coverage(make_app):
-    doc = finish(make_app(True), (FIXTURES / "benign_t32.exe").read_bytes())
+def test_real_die_completes_required_coverage(make_app, tmp_path):
+    # YARA is also required for PE, so give it a real rule (one that cannot match this file).
+    rules = tmp_path / "rules"
+    rules.mkdir()
+    (rules / "never.yar").write_text('rule Never { strings: $a = "zzz-never-present-zzz" condition: $a }')
+    doc = finish(make_app(True, yara_rules=str(rules)), (FIXTURES / "benign_t32.exe").read_bytes())
     r = doc["static_result"]
     assert doc["status"] == "completed"
     assert {a["name"]: a["status"] for a in r["analyzers"]}["die"] == "success"

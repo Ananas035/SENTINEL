@@ -1,0 +1,59 @@
+"""A stand-in for the `vmrun` command, used by the dynamic-engine tests.
+
+It is a plain Python callable with the same shape as `app.engines.dynamic.vmware.default_runner`,
+passed to `VmwareController(runner=...)`. It is not an executable and it is never a substitute
+for the real tool: it only lets tests check the order of commands, the arguments, failure
+handling and secret removal without VMware. It records every call in `calls` (the full
+argument list, including the guest login flags) and answers each vmrun command from simple state:
+
+- `list` reports the VM as running only if `running` is True (and `start` turns it on).
+- `checkToolsState` returns the values of `tools` one by one (the last one repeats).
+- `fail_on` maps a command name to (exit code, output) to make that command fail.
+- `delay` makes every call take that many seconds, so tests can make two runs really overlap.
+
+Nothing here proves the real vmrun behaves this way; see STATUS.md.
+"""
+
+from __future__ import annotations
+
+import time
+
+from app.engines.dynamic.vmware import VmrunResult
+
+
+class VmrunStub:
+    def __init__(self, vmx_path: str, tools=("running",), running: bool = False, fail_on=None, delay: float = 0) -> None:
+        self.vmx_path = vmx_path
+        self.tools = list(tools)
+        self.running = running
+        self.fail_on = dict(fail_on or {})
+        self.delay = delay
+        self.calls: list[list[str]] = []
+
+    @property
+    def commands(self) -> list[str]:
+        return [self.command_of(argv) for argv in self.calls]
+
+    @staticmethod
+    def command_of(argv: list[str]) -> str:
+        return argv[7] if argv[3] == "-gu" else argv[3]
+
+    def __call__(self, argv: list[str], timeout: float) -> VmrunResult:
+        self.calls.append(list(argv))
+        time.sleep(self.delay)
+        command = self.command_of(argv)
+        if command in self.fail_on:
+            code, output = self.fail_on[command]
+            if isinstance(code, list):  # fail only for the first N calls: [first_codes...]
+                code = code.pop(0) if code else 0
+            if code != 0:
+                return VmrunResult(code, output)
+        if command == "list":
+            return VmrunResult(0, f"Total running VMs: {int(self.running)}" + (f"\n{self.vmx_path}" if self.running else ""))
+        if command == "start":
+            self.running = True
+        if command == "stop":
+            self.running = False
+        if command == "checkToolsState":
+            return VmrunResult(0, self.tools.pop(0) if len(self.tools) > 1 else self.tools[0])
+        return VmrunResult(0, "")

@@ -1,4 +1,14 @@
-"""MongoDB client lifecycle (PyMongo's native async client)."""
+"""MongoDB connection lifecycle, using PyMongo's native async client.
+
+`MongoManager.connect()` opens the connection from MONGO_URI and returns the database named by
+MONGO_DB_NAME. It sends a ping straight away, so a wrong address, password or network rule stops
+the app at startup with a clear error instead of failing on the first request. The wait for a
+reachable server is limited by MONGO_SERVER_SELECTION_TIMEOUT_MS. `close()` shuts the
+connection down. Both are called by the app lifespan in `app/main.py`.
+
+Works with a local MongoDB or a MongoDB Atlas connection string. The connection string can
+contain a password, so it is never logged; only the database name is.
+"""
 
 from __future__ import annotations
 

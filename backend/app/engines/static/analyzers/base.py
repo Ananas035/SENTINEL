@@ -1,7 +1,29 @@
-"""Analyzer contract and the failure-isolating runner.
+"""Analyzer contract and the failure-isolating runner used by every static analyzer.
 
-An analyzer reports observations; it never computes a score. One analyzer crashing, timing out or
-being unavailable never stops the others, and none of those is ever reported as 'success with no findings'."""
+What is defined here:
+  - AnalyzerContext: what an analyzer is given (sample path, file type, sha256, settings).
+  - AnalyzerOutcome: what an analyzer returns (status, findings, reason, raw data, tool and
+    database versions for provenance).
+  - Analyzer: the abstract base class. A subclass sets its name, which file types it applies to
+    (applies_to), where it is required (required_for), and implements run().
+  - run_analyzer(): runs one analyzer safely and returns a RunOutput (ledger record + outcome).
+
+Rules:
+  - An analyzer only reports observations as Finding objects with evidence. It never computes a
+    score; scoring lives in one place (engines/static/scoring.py).
+  - Statuses are distinct and never merged: success (ran, even with zero findings), skipped (not
+    applicable to this file type), unavailable (tool or library missing), failed (crashed, timed
+    out or bad output), partial (some output but not all).
+  - run_analyzer() catches every exception and enforces a wall-clock timeout, because parsers
+    must be assumed able to fail on hostile files. A crash, timeout or missing tool is never
+    reported as "success with no findings".
+  - Availability is checked lazily when the analyzer runs, never at import time, so a missing
+    tool cannot crash the application at startup.
+  - Analyzers do blocking work, so run_analyzer() executes them in a worker thread.
+
+Known limit: the timeout stops waiting for a Python analyzer but cannot forcibly kill its thread;
+external tools are killed by their own subprocess timeout (see utils/tools.py).
+"""
 
 from __future__ import annotations
 
@@ -56,7 +78,7 @@ class Analyzer(ABC):
         """Wall-clock limit enforced by the runner. Slow analyzers (capa) override this."""
         return settings.analyzer_timeout_seconds
 
-    def check_available(self, ctx: AnalyzerContext) -> str | None:
+    def check_available(self, settings: StaticSettings) -> str | None:
         """Return None if usable, else a human-readable reason. Called lazily, never at import."""
         return None
 
@@ -97,7 +119,7 @@ async def run_analyzer(analyzer: Analyzer, ctx: AnalyzerContext, timeout: float)
         )
 
     try:
-        unavailable = analyzer.check_available(ctx)
+        unavailable = analyzer.check_available(ctx.settings)
     except Exception as exc:  # noqa: BLE001
         unavailable = f"availability check failed: {exc}"
     if unavailable:

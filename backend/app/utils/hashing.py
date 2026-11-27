@@ -1,4 +1,11 @@
-"""Streaming MD5/SHA-1/SHA-256 hashing."""
+"""Streaming hashing: compute MD5, SHA-1 and SHA-256 of a file in one pass.
+
+`MultiHasher` is fed the file chunk by chunk with `update()`, so a large upload is never held
+in memory, then `hexdigests()` returns all three hashes. SHA-256 is the identity of a sample
+throughout Sentinel. MD5 and SHA-1 are included only because analysts and threat-intelligence
+sources still look samples up by them; they are marked as not used for security. Used by
+`SampleStorage` while an upload is received.
+"""
 
 from __future__ import annotations
 

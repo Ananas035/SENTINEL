@@ -1,4 +1,16 @@
-"""Builds tiny, valid, harmless PE32 files for tests (never executed, never malicious code)."""
+"""Builds tiny, valid, harmless 32-bit PE files for tests (never executed, no malicious code).
+
+build_pe(imports, random_section_size, extra_text, timestamp) assembles a real PE image byte
+by byte (DOS header, COFF header, optional header, section table, sections) that pefile can
+parse. Options let a test shape the file:
+  - imports: {"dll name": ["function", ...]} creates a real import table in an .idata section.
+  - random_section_size: adds a section of random bytes, which gives high entropy.
+  - extra_text: extra bytes placed in the code section, e.g. a URL or IP to test string/IOC
+    extraction.
+The code section holds only a `ret` instruction and NOPs, so the file does nothing if run.
+These files are synthetic, so they test the analyzers' logic, not real-world malware. For a
+real benign program the tests use the fixture benign_t32.exe instead.
+"""
 
 from __future__ import annotations
 

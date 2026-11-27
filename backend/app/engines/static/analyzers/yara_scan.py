@@ -1,8 +1,28 @@
-"""YARA scanning with yara-python (runs inside the analysis worker, never in the API process).
+"""YARA scanning with the yara-python library. Required analyzer for PE files.
 
-Every .yar/.yara file under the rules folder is compiled (a file that fails to compile is skipped and
-reported, the rest still run). One finding is produced per matched rule. No rules folder or an unusable
-yara-python is `unavailable`, never "scanned, nothing found".
+What it does:
+  - Finds every .yar/.yara file under the rules folder (STATIC_YARA_RULES_DIR, searched
+    recursively) and compiles them together.
+  - If the combined compile fails, each file is tried alone: a file that does not compile is
+    skipped and reported, and the remaining files still run (status `partial`).
+  - Compiled rules are cached in memory, keyed by a hash of the rules folder, so a changed rule
+    set is recompiled and an unchanged one is reused.
+  - Scans the sample with a timeout (STATIC_YARA_TIMEOUT_SECONDS) and produces one Finding per
+    matched rule: rule name, namespace, up to 5 match offsets, and a MITRE technique when the
+    rule's metadata contains one. At most STATIC_YARA_MAX_MATCHES findings are reported; extra
+    matches are mentioned in the result reason.
+  - Records the yara-python version, the YARA engine version and the rules hash for provenance.
+
+Failure handling: a missing or unusable yara-python, or a rules folder with no rule files, is
+`unavailable`. A scan timeout or error is `failed`. Neither is ever reported as "scanned, nothing
+found". Because YARA is required for PE, either state stops a benign verdict.
+
+External variables (filename, filepath, extension, filetype, owner) are declared so common
+community rule sets compile.
+
+Security note: scanning parses hostile files in native code. This is a reason the static work
+should run in an isolated worker (non-root, no network, resource limits); that isolation is not
+built yet, so only analyze samples that are safe to handle on this machine.
 """
 
 from __future__ import annotations
@@ -75,20 +95,24 @@ class YaraAnalyzer(Analyzer):
     def timeout(self, settings: StaticSettings) -> float:
         return settings.yara_timeout_seconds + 30  # compile time on first use is on top of the scan limit
 
-    def check_available(self, ctx: AnalyzerContext) -> str | None:
+    def check_available(self, settings: StaticSettings) -> str | None:
         try:
             import yara  # noqa: F401
         except Exception as exc:  # noqa: BLE001 - a broken install must degrade, not crash
             return f"yara-python is not usable: {exc}"
-        rules_dir = ctx.settings.resolved_yara_rules_dir()
-        if not rules_dir.is_dir() or not _rule_files(rules_dir):
-            return f"no YARA rules found in {rules_dir} (set STATIC_YARA_RULES_DIR or add .yar/.yara files)"
+        if not settings.yara_rules_dir:
+            return "STATIC_YARA_RULES_DIR is not set"
+        rules_dir = Path(settings.yara_rules_dir)
+        if not rules_dir.is_dir():
+            return f"STATIC_YARA_RULES_DIR is not a folder: {rules_dir}"
+        if not _rule_files(rules_dir):
+            return f"no .yar/.yara files in STATIC_YARA_RULES_DIR={rules_dir}"
         return None
 
     def run(self, ctx: AnalyzerContext) -> AnalyzerOutcome:
         import yara
 
-        rules_dir = ctx.settings.resolved_yara_rules_dir()
+        rules_dir = Path(ctx.settings.yara_rules_dir)
         rules, failed = compile_ruleset(rules_dir)
         version = cached_dir_hash(str(rules_dir), RULE_SUFFIXES)
         meta = dict(

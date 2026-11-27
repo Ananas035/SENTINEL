@@ -1,4 +1,19 @@
-"""Tests the PE, Authenticode and string/IOC analyzers on real and synthetic PE files."""
+"""Tests the PE analyzers, Authenticode and string/IOC extraction on real and synthetic files.
+
+Data: the real benign fixture benign_t32.exe plus synthetic PEs from helpers/pe_builder.py.
+Covered:
+  - Structure: a real PE parses; garbage and a header-only PE with no sections are "failed",
+    not success, so they can never look benign.
+  - Imports: suspicious APIs (e.g. VirtualAllocEx) are reported as observed evidence and
+    ordinary ones (CreateFileA) are not; the benign exe has none.
+  - Entropy: a random section gives an inferred, low-confidence "packing" finding; the
+    benign exe gives none.
+  - Strings: URLs and public IPs are extracted, private IPs are not, and the string count cap
+    makes the result "partial".
+  - Authenticode: an unsigned file needs no crypto library; each signature state maps to the
+    right polarity and status (checked with mocks); a broken verifier gives "unavailable".
+Limit: the signed states are tested with mocks only, never against a really signed file.
+"""
 
 import asyncio
 from pathlib import Path

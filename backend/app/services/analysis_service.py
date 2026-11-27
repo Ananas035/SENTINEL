@@ -1,4 +1,23 @@
-"""Creates analysis runs: validates upload and options, stores the sample, queues the run, composes API responses."""
+"""Business logic for analysis runs: validate an upload, store it, queue the run, read it back.
+
+This is the layer between the API endpoints and the repositories, storage and job runner.
+
+`create` (the upload flow), in this order:
+1. Parse and validate the options for the chosen mode, before touching the file.
+2. Receive the upload into a temporary file, enforcing the size limit and hashing as it streams.
+3. Check the detected file type is enabled (STORAGE_ALLOWED_FILE_TYPES). Dynamic runs currently
+   accept Windows PE files only. A rejected file is deleted from the temporary folder.
+4. Move the file into content-addressed storage, record the sample (deduplicated by SHA-256),
+   create the run as queued, and hand it to the job runner. The call returns at once.
+
+Reads: `list`, `get` and `get_report` only return runs that belong to the requesting user. A run
+owned by someone else gives the same 404 as a run that does not exist, so ids cannot be probed.
+`get` attaches the latest static result, dynamic result and report as separate fields.
+
+Dynamic options are checked against the DYNAMIC_ limits here (enabled profile and the allowed
+observation time range). The file name is only a sanitised display value; file type always
+comes from the file's contents.
+"""
 
 from __future__ import annotations
 

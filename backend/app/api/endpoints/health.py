@@ -1,4 +1,14 @@
-"""Health check and /meta (the limits and capabilities the frontend adapts to)."""
+"""System endpoints: /health (is the server and database up) and /meta (server limits).
+
+- GET /api/health: pings MongoDB. Returns status "ok" with mongo "connected", or status
+  "degraded" with mongo "disconnected" when the ping fails. It reports only that, with no
+  connection details, so it is safe to expose.
+- GET /api/meta: public description of what the server allows (analysis modes, enabled file
+  types, maximum upload size, dynamic profiles and observation time bounds, registration
+  rules). The frontend reads it so it never hard-codes server policy. It contains no secrets.
+
+Neither endpoint requires a sign-in.
+"""
 
 from __future__ import annotations
 

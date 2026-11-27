@@ -1,4 +1,16 @@
-"""Authentication endpoints: register, login, logout and current user."""
+"""Authentication endpoints: register, login, logout and the current user.
+
+Routes (under /api/auth): POST /register, POST /login, POST /logout, GET /me.
+
+Sessions: after a successful register or login the server sets the session token in a cookie.
+The cookie is httpOnly (JavaScript cannot read it), SameSite=Lax, has the configured lifetime
+and is marked Secure when AUTH_COOKIE_SECURE is on (turn it on whenever the site uses HTTPS).
+Logout deletes the cookie.
+
+The password checks, hashing and token creation are done by `AuthService`; this file only
+turns the result into HTTP responses. Responses use `UserOut`, which never includes the
+password hash.
+"""
 
 from __future__ import annotations
 

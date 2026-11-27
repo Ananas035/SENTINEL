@@ -1,4 +1,35 @@
-"""PE analyzers: structure, per-section entropy, suspicious imports and Authenticode status."""
+"""PE analyzers: structure, per-section entropy, suspicious imports and Authenticode status.
+
+All four analyzers open the sample with pefile (the shared open_pe() helper) and apply only to
+the "pe" file type. They report observations as Finding objects with evidence; scoring is done
+elsewhere.
+
+  - PeStructureAnalyzer ("pe_structure", REQUIRED): reads machine, subsystem, compile timestamp,
+    entry point, sections and parser warnings into the raw result. pefile is lenient, so
+    validate_headers() rejects files that cannot be a loadable image (bad optional header magic,
+    no sections, zero image size). Such a file is `failed`, which makes the whole result
+    insufficient_evidence instead of a benign-looking empty parse.
+  - PeEntropyAnalyzer ("entropy"): flags sections with high Shannon entropy (7.2 or more, and at
+    least 512 bytes). This is inferred, low-confidence evidence in the "packing" group, because
+    compressed or encrypted data is common in legitimate software.
+  - PeImportAnalyzer ("import_analysis"): lists imported DLLs and matches a fixed table of APIs
+    often used for injection, persistence, download or anti-analysis. It is an indicator, not
+    proof, since legitimate programs use some of them too. DLL counts are stored as a list
+    because DLL names contain dots, which are unsafe as MongoDB keys.
+  - AuthenticodeAnalyzer ("authenticode"): reports one of five states (unsigned, signed_valid,
+    signed_invalid_chain, signed_expired, verification_error). A valid signature is a small
+    mitigating finding (higher_is_safer), never proof of safety. Presence of a signature is
+    detected with pefile only; verification uses the `signify` library, imported lazily, so if it
+    cannot load the analyzer is `unavailable` instead of crashing.
+
+Hostile input: pefile can raise on malformed files and malformed signature blobs, so exceptions
+are expected. The runner turns them into `failed` and the Authenticode analyzer into
+verification_error.
+
+Known gaps: the signed states are only tested with mocks (no real signed sample is bundled), and
+signify's dependency oscrypto can fail to import on Linux with OpenSSL 3. The import table and
+entropy thresholds are simple starting values, not calibrated.
+"""
 
 from __future__ import annotations
 
@@ -252,8 +283,6 @@ class PeImportAnalyzer(Analyzer):
         )
         return AnalyzerOutcome(findings=[finding], raw=raw, detections_count=len(matched))
 
-
-STATES = ("unsigned", "signed_valid", "signed_invalid_chain", "signed_expired", "verification_error")
 
 # state -> (description, category, polarity, severity, confidence)
 _STATE_FINDING = {

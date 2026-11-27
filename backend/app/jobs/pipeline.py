@@ -1,4 +1,19 @@
-"""Runs one analysis end-to-end and owns its status transitions."""
+"""Runs one analysis from start to finish and owns its status changes.
+
+`AnalysisPipeline.run(analysis_id)` loads the run, picks the engine for its mode (static or
+dynamic), and moves the status through queued, running and completed or failed. The engine does
+the analysis and stores the result; the pipeline only decides the status.
+
+Honesty rules:
+- If the mode has no engine installed (dynamic until phase 3), the run is marked failed with
+  `engine_not_implemented`. No result is made up.
+- If the engine raises any exception, the run is marked failed with the error text and the
+  exception is logged. One failing analysis can never crash the worker or the API.
+- A run that does not exist is logged and skipped.
+
+Called by the job runner (`inprocess_runner.py`). It reads and writes through
+`AnalysisRepository` only.
+"""
 
 from __future__ import annotations
 

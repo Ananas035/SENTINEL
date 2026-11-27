@@ -1,4 +1,24 @@
-"""Application factory. Wiring only; no business logic lives here."""
+"""Application factory: builds the FastAPI app and wires every part together.
+
+`create_app()` is the single entry point and is meant to be run as an app factory
+(`uvicorn app.main:create_app --factory`). It contains wiring only; no business logic lives
+here.
+
+What it does:
+- Loads the settings and configures logging.
+- On startup (the lifespan): connects to MongoDB (or uses an injected test database), creates
+  the indexes, marks runs that were interrupted by a restart as failed (when
+  JOBS_RECOVER_STUCK_ON_STARTUP is on), then builds the sample storage, the analysis engines,
+  the pipeline and the in-process job runner, and keeps them on `app.state`.
+- On shutdown: stops the job runner and closes the MongoDB connection.
+- Registers the JSON error handlers and mounts all routes under /api (docs at /api/docs).
+
+Security: CORS is only enabled when APP_CORS_ORIGINS is set, and then only for the listed
+origins, with credentials and only the GET and POST methods.
+
+`db` and `engines` can be injected, which is how the tests run on a fake database and how
+later phases plug in the dynamic engine.
+"""
 
 from __future__ import annotations
 

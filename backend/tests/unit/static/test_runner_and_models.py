@@ -1,4 +1,17 @@
-"""Tests analyzer failure isolation (crash, timeout, unavailable, skipped) and Finding validation."""
+"""Tests failure isolation in the analyzer runner and the validation rules of the Finding model.
+
+The runner (run_analyzer) must turn every outcome into an honest status, using small fake
+analyzers defined in this file:
+  - success with zero findings is "success";
+  - a crash is "failed" and the error is recorded;
+  - a missing tool is "unavailable" and the "required" flag is kept;
+  - a timeout is "failed";
+  - a file type the analyzer does not apply to is "skipped".
+Finding validation: a Finding without evidence is rejected, and a Finding whose source is not
+"static" is rejected. The startup tool report (tool_report) is also checked: with no tool paths
+configured it must name each missing tool and the setting to fix, and must not raise.
+No external tools, files or database are involved.
+"""
 
 import asyncio
 import time
@@ -13,6 +26,7 @@ from app.engines.static.analyzers.base import (
     AnalyzerOutcome,
     run_analyzer,
 )
+from app.engines.static.engine import tool_report
 from app.schemas.static import Finding
 
 
@@ -74,3 +88,12 @@ def test_finding_rejects_non_static_source():
     with pytest.raises(ValidationError):
         Finding(source="dynamic", file_type="pe", module="x", category="metadata", description="d",
                 evidence=[{"type": "t", "value": "v"}], confidence="low", observed_or_inferred="observed")
+
+
+def test_tool_report_lists_missing_tools_with_the_setting_to_fix():
+    rows = {name: (role, problem) for name, role, problem in tool_report(StaticSettings(
+        diec_path="", capa_path="", yara_rules_dir=""))}
+    assert rows["die"][0] == "required for elf, pe" and "STATIC_DIEC_PATH" in rows["die"][1]
+    assert rows["capa"][0] == "optional" and "STATIC_CAPA_PATH" in rows["capa"][1]
+    assert "STATIC_YARA_RULES_DIR" in rows["yara"][1] or "yara-python" in rows["yara"][1]
+    assert rows["pe_structure"][1] is None  # built in, always ready

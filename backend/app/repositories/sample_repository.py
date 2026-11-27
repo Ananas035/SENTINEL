@@ -1,4 +1,14 @@
-"""Persistence for uploaded samples, keyed by SHA-256."""
+"""Database access for uploaded samples (the `samples` collection), keyed by SHA-256.
+
+One document per unique file content. If the same bytes are uploaded again, `upsert` does not
+create a second document: it updates `last_seen_at` and adds one to `submission_count`, and
+keeps the first-seen time, hashes, size and file type from the first upload. Each analysis run
+then points to the sample by its sha256. The unique index on sha256 (see `db/indexes.py`)
+guarantees no duplicates even with concurrent uploads.
+
+This stores only metadata (hashes, size, type, counters). The file itself is saved on disk by
+`SampleStorage`. Used by the analysis service.
+"""
 
 from __future__ import annotations
 

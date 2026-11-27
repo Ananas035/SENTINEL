@@ -1,4 +1,20 @@
-"""Tests the scorer and verdict rules: determinism, polarity, caps and evidence sufficiency."""
+"""Tests the static scorer and the verdict rules.
+
+The scorer is a pure function, so these tests use hand-made Finding objects and the real
+placeholder-v0 policy file. Covered:
+  - Determinism: the same findings in any order give the same score.
+  - Confidence: a low-confidence finding adds less than a high-confidence one.
+  - Polarity: a "higher_is_safer" finding only lowers the score, never raises it, and the
+    reduction is capped.
+  - Overlap caps: packing signals do not stack, one MITRE technique counts once, and untagged
+    findings are capped per module. The score is clamped to the maximum.
+  - Source: a non-static finding is rejected by the scorer.
+  - Verdicts: tier thresholds; "benign_leaning" is blocked when required coverage is
+    incomplete; a suspicious or malicious result is kept but marked provisional; an
+    unparseable file is insufficient_evidence with no score.
+  - An unknown policy version fails loudly.
+Limit: the policy weights and thresholds are uncalibrated placeholders.
+"""
 
 import pytest
 

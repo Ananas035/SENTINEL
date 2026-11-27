@@ -1,4 +1,16 @@
-"""Index definitions. Idempotent; run on every startup."""
+"""MongoDB indexes. `ensure_indexes(db)` runs on every startup and is safe to repeat.
+
+The indexes do two jobs: speed up the queries the repositories make, and enforce rules in the
+database itself so they hold even if application code has a bug:
+- users: unique email.
+- samples: unique sha256, so the same file bytes are stored as one sample.
+- analyses: unique analysis_id; lookups by owner (newest first), by sample and by status.
+- static_results and dynamic_results: unique (analysis_id, result_revision). Reprocessing a run
+  adds a new revision and never overwrites an old one.
+- reports: unique (analysis_id, report_revision), same idea.
+
+If you add a query that filters or sorts on a new field, add its index here.
+"""
 
 from __future__ import annotations
 

@@ -1,7 +1,33 @@
-"""Detect It Easy integration (required for PE/ELF): locate diec, run it, parse and normalize its JSON output.
+"""Detect It Easy (DIE) integration: compiler, linker, packer and protector identification.
 
-Failure states are distinct and visible: missing engine -> unavailable; timeout, bad exit or malformed
-output -> failed; unreadable entries -> partial. Only an empty *successful* scan means 'no signature matched'."""
+What it does:
+  - Uses the DIE console tool (diec / diec.exe) named by STATIC_DIEC_PATH (nothing else is
+    searched).
+  - Runs `diec -j <sample>` with an argument list (no shell), a timeout (STATIC_DIE_TIMEOUT_SECONDS)
+    and an output size cap, then parses the JSON strictly (a "detects" list is required).
+  - Normalizes each detection into a Finding:
+      * named packer/protector signature -> signature_match, high confidence, observed
+      * heuristic packing indication -> anomaly, low confidence, inferred (never promoted to a
+        signature)
+      * compiler, linker, library, unknown types -> metadata with no risk weight
+    Packer-related findings share the evidence_group "packing" so they are capped together with
+    entropy and YARA packer hits instead of stacking.
+  - Records provenance: DIE version, a hash of the signature database folder, and a hash of the
+    scan settings.
+
+Required analyzer: DIE is required for PE and ELF and is `skipped` (not applicable to the
+executable profile) for PDF and Office. If it is missing, times out, exits badly or prints
+something unrecognised, the result is `unavailable` or `failed`, and a benign verdict becomes
+insufficient_evidence. An empty successful scan is the only case that means "no signature
+matched". Entries with an unrecognised shape make the result `partial`.
+
+Settings read: STATIC_DIEC_PATH, STATIC_DIE_DB_DIR (optional, used for provenance),
+STATIC_DIE_TIMEOUT_SECONDS.
+
+Known gaps: the JSON parser follows the documented `-j` output shape but has NEVER been run
+against the real diec; send real output for a normal and a packed file to confirm it. The output
+cap is checked after the tool finishes, so it does not bound memory while diec runs.
+"""
 
 from __future__ import annotations
 
@@ -11,6 +37,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.core.config import StaticSettings
 from app.engines.static.analyzers.base import Analyzer, AnalyzerContext, AnalyzerOutcome
 from app.schemas.static import AnalyzerStatus, Evidence, Finding
 from app.utils.text import safe_decode
@@ -19,28 +46,10 @@ from app.utils.tools import (
     ToolTimeout,
     ToolUnavailable,
     cached_dir_hash,
-    find_executable,
+    configured_file,
     run_tool,
     tool_version,
 )
-
-DIEC_NAMES = ("diec.exe", "diec")
-
-
-def find_diec(configured: str, external_dir: Path) -> Path | None:
-    return find_executable(configured, DIEC_NAMES, external_dir)
-
-
-def find_db_dir(diec: Path, configured: str = "") -> Path | None:
-    """The DIE signature database, for provenance hashing."""
-    if configured:
-        p = Path(configured)
-        return p if p.is_dir() else None
-    for candidate in (diec.parent / "db", diec.parent.parent / "db", diec.parent / "db_custom"):
-        if candidate.is_dir():
-            return candidate
-    return None
-
 
 _HEURISTIC_RE = re.compile(r"\bheuristic", re.I)
 
@@ -179,24 +188,20 @@ class DieAnalyzer(Analyzer):
     def not_applicable_reason(self, file_type: str) -> str:
         return "not applicable to the executable profile"
 
-    def _diec(self, ctx: AnalyzerContext) -> Path | None:
-        return find_diec(ctx.settings.diec_path, ctx.settings.external_dir)
-
-    def check_available(self, ctx: AnalyzerContext) -> str | None:
-        if self._diec(ctx) is None:
-            return (
-                f"diec not found (STATIC_DIEC_PATH='{ctx.settings.diec_path}', searched "
-                f"{ctx.settings.external_dir} and PATH)"
-            )
+    def check_available(self, settings: StaticSettings) -> str | None:
+        if not settings.diec_path:
+            return "STATIC_DIEC_PATH is not set"
+        if configured_file(settings.diec_path) is None:
+            return f"diec not found at STATIC_DIEC_PATH={settings.diec_path}"
         return None
 
     def run(self, ctx: AnalyzerContext) -> AnalyzerOutcome:
-        diec = self._diec(ctx)
-        if diec is None:  # raced with check_available
+        diec = configured_file(ctx.settings.diec_path)
+        if diec is None:  # removed after the availability check
             return AnalyzerOutcome(AnalyzerStatus.unavailable, reason="diec not found")
         version = tool_version(diec)
-        db_dir = find_db_dir(diec, ctx.settings.die_db_dir)
-        db_version = cached_dir_hash(str(db_dir)) if db_dir else "unrecorded"
+        db_dir = ctx.settings.die_db_dir
+        db_version = cached_dir_hash(db_dir) if db_dir and Path(db_dir).is_dir() else "unrecorded"
         settings_hash = hashlib.sha256(" ".join(SCAN_ARGS).encode()).hexdigest()
         meta = dict(
             versions={"die_backend": "diec-cli", "die_engine": version},

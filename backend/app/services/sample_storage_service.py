@@ -1,7 +1,21 @@
-"""Receives uploads, hashes them while streaming, and stores them content-addressed.
+"""Safe handling of uploaded files on disk: receive, hash, identify, store, and clean up.
 
-Samples are written to ``samples/<sha256[:2]>/<sha256>`` with no extension and
-read-only permissions. The host never executes them.
+Everything lives under STORAGE_DATA_DIR (default backend/data), in three folders that are
+created on startup: `samples/` (kept samples), `tmp/` (uploads in progress) and `artifacts/`
+(per-analysis output folders).
+
+Upload flow, in `SampleStorage`:
+- `receive`: streams the upload to a temporary file under a random name in chunks of 1 MiB,
+  hashing it (MD5, SHA-1, SHA-256) as it goes. It stops with HTTP 413 as soon as the size passes
+  STORAGE_MAX_UPLOAD_BYTES, and rejects an empty file. It then identifies the type from the
+  file's contents. Any failure deletes the temporary file.
+- `commit`: moves the file to `samples/<first two hex of sha256>/<sha256>`. The name is the
+  hash, with no extension and no user-supplied text, so a file name cannot cause path tricks.
+  Identical content is stored once, and the stored file is made read-only (mode 0400).
+- `discard`: deletes a temporary file that will not be kept.
+- `artifact_dir`: the folder for one analysis' output files.
+
+Samples are only ever read as data. The host never executes them.
 """
 
 from __future__ import annotations

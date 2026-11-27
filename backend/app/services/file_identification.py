@@ -1,7 +1,20 @@
-"""The single magic-byte file identifier shared by every engine.
+"""The single file-type identifier, shared by every engine and the upload check.
 
-Never trusts file names or extensions. Static and Dynamic must both call this
-module so they cannot disagree about what a file is.
+`identify(path)` looks at the bytes of the file and returns an `Identification` (type plus a
+short detail such as "ooxml" or "ole"), or None when the file is not recognised. It never
+trusts the file name or extension, so a renamed file is judged by what it really is. Static and
+dynamic analysis must both use this module so they can never disagree about a file.
+
+What it recognises:
+- PE: "MZ" header with a valid "PE\\0\\0" signature at the offset the header points to.
+- ELF: starts with 0x7F "ELF".
+- PDF: "%PDF-" within the first 1024 bytes.
+- Office, old format (OLE): the OLE2 signature.
+- Office, new format (OOXML): a zip with `[Content_Types].xml` and a word/, xl/ or ppt/ folder.
+  Only the zip's file list is read, so nothing is unpacked.
+
+Recognising a type does not mean it is allowed: which types are accepted for upload is set by
+STORAGE_ALLOWED_FILE_TYPES. Only the first 1024 bytes (plus the zip file list) are read.
 """
 
 from __future__ import annotations

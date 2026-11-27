@@ -1,7 +1,24 @@
-"""Typed, grouped settings loaded from environment variables / a .env file.
+"""Typed, validated settings for the whole backend, loaded from environment variables.
 
-Resolution order: real environment > env file (``ENV_FILE`` or backend/.env).
-Each group has its own prefix so a variable's owner is obvious.
+This is the only place configuration is read. Values come from the real environment first,
+then from an env file (the path in `ENV_FILE`, else backend/.env), then from the defaults
+below. Nothing secret is hard-coded; see backend/.env.example for every variable.
+
+Settings are split into groups, each with its own prefix so the owner of a variable is obvious:
+APP_ (server, CORS, logging), MONGO_ (database), STORAGE_ (upload folder, size, allowed file
+types), AUTH_ (secret key, cookie, password rules), JOBS_ (job runner), DYNAMIC_ (limits for
+dynamic runs), VMWARE_ (the Windows analysis VM: vmrun path, .vmx path, clean snapshot name,
+guest login) and STATIC_ (external tools, YARA/capa, scoring, timeouts). `Settings` bundles
+the groups and `get_settings()` returns one cached instance.
+
+Safety checks done at startup (the app refuses to start on bad values):
+- AUTH_SECRET_KEY has no default, must be at least 32 characters and cannot be the
+  placeholder from .env.example.
+- Unknown file types or dynamic profiles are rejected; numeric limits must be positive.
+- Relative paths (data folder, tool paths, scoring config) are resolved from backend/.
+
+Other modules read values through these objects (for example `settings.static.diec_path`)
+instead of using os.environ directly, so values are typed and easy to replace in tests.
 """
 
 from __future__ import annotations
@@ -12,7 +29,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -34,8 +51,6 @@ class AppSettings(_Group):
 
     name: str = "Sentinel"
     env: Literal["development", "test", "production"] = "development"
-    host: str = "127.0.0.1"
-    port: int = 8000
     # Empty = no cross-origin access (same-origin via the Vite proxy / reverse proxy).
     cors_origins: str = ""
     log_level: str = "INFO"
@@ -118,7 +133,7 @@ class JobsSettings(_Group):
 
 
 class DynamicSettings(_Group):
-    """Validation bounds for dynamic-analysis options (the engine arrives in phase 3)."""
+    """Validation bounds for dynamic-analysis options."""
 
     model_config = SettingsConfigDict(env_prefix="DYNAMIC_", extra="ignore")
 
@@ -148,53 +163,91 @@ class DynamicSettings(_Group):
         return _csv(self.enabled_profiles)
 
 
+class VmwareSettings(_Group):
+    """The Windows analysis VM, controlled with VMware's `vmrun` command-line tool.
+
+    Every value comes from `.env` and nothing is searched for. If a required value is empty or
+    wrong, the dynamic engine reports it at startup and dynamic runs fail with a message that
+    names the missing setting. Relative paths are resolved from the backend/ folder.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="VMWARE_", extra="ignore")
+
+    vmrun_path: str = ""  # vmrun / vmrun.exe from VMware Workstation
+    win_vmx_path: str = ""  # the Windows VM's .vmx file
+    win_snapshot: str = ""  # name of the clean snapshot the VM is restored to before every run
+    guest_user: str = ""  # a low-privilege account inside the guest
+    guest_password: SecretStr = SecretStr("")
+    guest_sample_dir: str = ""  # folder inside the guest for the sample; empty = the guest user's Desktop
+    start_mode: Literal["gui", "nogui"] = "gui"  # gui shows the VM window on the host
+    command_timeout_seconds: int = Field(default=180, gt=0)  # one vmrun command (revert, start, copy)
+    tools_timeout_seconds: int = Field(default=180, gt=0)  # waiting for VMware Tools after power-on
+
+    @field_validator("vmrun_path", "win_vmx_path")
+    @classmethod
+    def _resolve_path(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        path = Path(value)
+        return str(path if path.is_absolute() else (BACKEND_DIR / path).resolve())
+
+    @field_validator("guest_sample_dir")
+    @classmethod
+    def _clean_guest_dir(cls, value: str) -> str:
+        return value.strip().rstrip("\\/")
+
+    @property
+    def sample_dir(self) -> str:
+        """Where the sample is copied inside the guest: the setting, else the guest user's Desktop."""
+        return self.guest_sample_dir or f"C:\\Users\\{self.guest_user}\\Desktop"
+
+
 class StaticSettings(_Group):
-    """Static analysis engine: external tools live outside the repo (large binaries)."""
+    """Static analysis engine. Every external tool is configured by an explicit path.
+
+    A tool whose path is empty or wrong is not searched for anywhere else: its analyzer is
+    reported as unavailable and skipped. Relative paths are resolved from the backend/ folder.
+    """
 
     model_config = SettingsConfigDict(env_prefix="STATIC_", extra="ignore")
 
-    # Folder holding large third-party tools (DIE, capa, ...). Relative paths resolve from backend/.
-    external_dir: Path = Path("external")
-    # Empty = look inside external_dir / PATH. Explicit values win.
-    diec_path: str = ""
-    capa_path: str = ""
-    # Optional: DIE signature database folder, for provenance hashing. Empty = auto-detect next to diec.
-    die_db_dir: str = ""
-    # YARA rules (.yar/.yara, searched recursively). Empty = <external_dir>/YARA/rules.
-    yara_rules_dir: str = ""
+    # --- External tools (all optional at startup; see the startup tool check in the log)
+    diec_path: str = ""  # Detect It Easy command-line executable (diec / diec.exe)
+    die_db_dir: str = ""  # optional DIE signature folder, only used to record its hash
+    capa_path: str = ""  # capa executable
+    capa_rules_dir: str = ""  # optional, passed to capa with -r
+    capa_signatures_dir: str = ""  # optional, passed to capa with -s (needed by the pip capa)
+    yara_rules_dir: str = ""  # folder of .yar / .yara files (searched recursively)
+
+    # --- Limits
     yara_timeout_seconds: int = Field(default=60, gt=0)
     yara_max_matches: int = Field(default=50, gt=0)
-    # capa: rules dir and signatures dir are optional; if empty, capa uses its own defaults.
-    capa_rules_dir: str = ""
-    capa_signatures_dir: str = ""
     capa_timeout_seconds: int = Field(default=300, gt=0)
-    scoring_config_dir: Path = Path("app/engines/static/config")
-    scoring_config_version: str = "placeholder-v0"
-    analyzer_timeout_seconds: int = Field(default=60, gt=0)
     die_timeout_seconds: int = Field(default=60, gt=0)
+    analyzer_timeout_seconds: int = Field(default=60, gt=0)
     # Bounds for the streaming string extractor (memory-safety caps).
     strings_max_count: int = Field(default=5000, gt=0)
     strings_max_length: int = Field(default=512, gt=0)
     strings_min_length: int = Field(default=5, gt=0)
 
-    @field_validator("external_dir", "scoring_config_dir")
+    # --- Scoring policy
+    scoring_config_dir: Path = Path("app/engines/static/config")
+    scoring_config_version: str = "placeholder-v0"
+
+    @field_validator("diec_path", "die_db_dir", "capa_path", "capa_rules_dir", "capa_signatures_dir", "yara_rules_dir")
     @classmethod
-    def _resolve(cls, value: Path) -> Path:
+    def _resolve_tool_path(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return ""
+        path = Path(value)
+        return str(path if path.is_absolute() else (BACKEND_DIR / path).resolve())
+
+    @field_validator("scoring_config_dir")
+    @classmethod
+    def _resolve_dir(cls, value: Path) -> Path:
         return value if value.is_absolute() else (BACKEND_DIR / value).resolve()
-
-    def resolved_yara_rules_dir(self) -> Path:
-        if self.yara_rules_dir:
-            p = Path(self.yara_rules_dir)
-            return p if p.is_absolute() else (BACKEND_DIR / p).resolve()
-        return self.external_dir / "YARA" / "rules"
-
-    def resolved_capa_rules_dir(self) -> Path | None:
-        """Explicit setting, else <external_dir>/capa/rules if it exists, else None (capa default)."""
-        if self.capa_rules_dir:
-            p = Path(self.capa_rules_dir)
-            return p if p.is_absolute() else (BACKEND_DIR / p).resolve()
-        guess = self.external_dir / "capa" / "rules"
-        return guess if guess.is_dir() else None
 
 
 class Settings:
@@ -207,6 +260,7 @@ class Settings:
         self.auth = AuthSettings()  # type: ignore[call-arg]
         self.jobs = JobsSettings()
         self.dynamic = DynamicSettings()
+        self.vmware = VmwareSettings()
         self.static = StaticSettings()
 
 

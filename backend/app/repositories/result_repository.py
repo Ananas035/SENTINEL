@@ -1,4 +1,19 @@
-"""Persistence for revisioned static and dynamic results."""
+"""Database access for stored results: static results, dynamic results and reports.
+
+Each result is stored as its own document with a revision number, in separate collections
+from the analysis run itself. Reprocessing a run adds a new revision and never overwrites an
+older one (the database enforces this with a unique index on analysis id plus revision).
+
+Methods:
+- `insert_static`: saves a static result (called by the static engine). If the save fails the
+  error propagates, so a run is never reported complete without a stored result.
+- `latest_static`, `latest_dynamic`, `latest_report`: return the highest revision for a run, or
+  None when there is none. The internal `_id` field is removed.
+
+- `insert_dynamic`: saves a dynamic result (called by the dynamic engine), same rule as above.
+Reports are only read here; their writer arrives in phase 4.
+Used by the analysis service (to attach results to a run) and by the static engine.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +40,10 @@ class ResultRepository:
     async def insert_static(self, doc: dict) -> None:
         """Adds a revision; never overwrites (unique analysis_id + result_revision)."""
         await self._static.insert_one(doc)
+
+    async def insert_dynamic(self, doc: dict) -> None:
+        """Adds a revision; never overwrites (unique analysis_id + result_revision)."""
+        await self._dynamic.insert_one(doc)
 
     async def latest_static(self, analysis_id: str) -> dict | None:
         return await self._latest(self._static, analysis_id, "result_revision")

@@ -1,4 +1,17 @@
-"""User registration and login logic (password hashing, token issuing)."""
+"""Business logic for sign-up, sign-in and resolving a session token to a user.
+
+- `register`: refuses when sign-up is disabled (AUTH_ALLOW_REGISTRATION) or the password is
+  shorter than AUTH_MIN_PASSWORD_LENGTH, stores the user with a bcrypt hash, and returns the
+  public user plus a session token. A duplicate email gives `email_taken`.
+- `login`: looks the user up by email and always performs one password verification, using a
+  dummy hash when the email is unknown, so response time does not reveal which emails have
+  accounts. Wrong email and wrong password give the same `invalid_credentials` error.
+- `user_from_token`: returns the public user for a valid, unexpired token, or None.
+
+`public_user` keeps only the user id, name, email and role, so the password hash never leaves
+this service. The cryptography itself lives in `app/core/security.py`; storage is in
+`UserRepository`. Used by the auth endpoints and the `CurrentUser` dependency.
+"""
 
 from __future__ import annotations
 

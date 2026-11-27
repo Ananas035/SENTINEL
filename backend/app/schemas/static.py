@@ -1,4 +1,28 @@
-"""Static analysis models: the shared Finding envelope and the StaticResult document (schema 4.1)."""
+"""Models for static analysis: the Finding envelope and the StaticResult document (schema 4.1).
+
+These are the data shapes every static analyzer and the static engine agree on. They are
+defined once here so that results are stored and returned in one fixed structure.
+
+What is in here:
+  - Finding: one normalized observation made by an analyzer (module, category, description,
+    evidence, confidence, MITRE technique, polarity, observed or inferred, optional
+    evidence_group used to cap overlapping evidence). Analyzers only report findings; the single
+    scorer in engines/static/scoring.py is the only place a score is computed.
+  - Evidence, Category, Confidence, Polarity, Basis: the small building blocks of a Finding.
+  - AnalyzerStatus and AnalyzerRecord: what each analyzer did (success, skipped, unavailable,
+    failed or partial), whether it is required, the reason, and how long it took.
+  - Coverage, Scoring, ErrorRecord: whether the required analyzers finished, the score with its
+    policy version and breakdown, and recorded errors.
+  - StaticResult: the complete stored result, with hashes, tool and signature database
+    versions, coverage, analyzer records, findings, scoring, verdict and raw tool output.
+
+Rules enforced by validation: a Finding must contain at least one piece of evidence, its
+source must be "static" (dynamic findings are never accepted here), and its file type is stored
+in upper case (PE, ELF, PDF, OFFICE). Extra fields are rejected on Finding and Evidence.
+
+Used by: the analyzers (build findings), engines/static/engine.py (builds the StaticResult),
+repositories/result_repository.py (stores it) and the API (returns it to the frontend).
+"""
 
 from __future__ import annotations
 

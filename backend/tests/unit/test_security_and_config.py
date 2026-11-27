@@ -1,4 +1,17 @@
-"""Tests password hashing, JWT handling and settings validation."""
+"""Tests security helpers and settings validation.
+
+Covered:
+  - Passwords: hash and verify work, and passwords longer than 72 bytes are not silently
+    truncated (two long passwords that differ only at the end do not match each other).
+  - JWT sessions: a token round-trips; an expired, tampered, wrongly signed or "none"
+    algorithm token is rejected.
+  - Settings: a placeholder or too-short AUTH secret key and invalid storage or dynamic values
+    are rejected at startup.
+  - Filenames: untrusted upload names are cleaned (path parts and null bytes removed, length
+    capped, a default used when empty).
+  - Hashing: MD5, SHA-1 and SHA-256 are checked against known vectors for "abc".
+Pure unit tests: no database, network or external tools.
+"""
 
 import time
 

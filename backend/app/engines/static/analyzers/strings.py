@@ -1,4 +1,24 @@
-"""Bounded, streaming printable-string extraction with IOC matching."""
+"""Bounded, streaming printable-string extraction with simple IOC (URL and IPv4) matching.
+
+What it does:
+  - Reads the sample in 1 MiB chunks (never the whole file in memory) and extracts printable
+    ASCII and UTF-16LE strings. A small overlap between chunks keeps strings that cross a chunk
+    boundary.
+  - Looks for http/https URLs and public IPv4 addresses inside those strings. Well-known
+    namespace and certificate-infrastructure hosts (for example schemas.microsoft.com, w3.org)
+    and private or reserved IP ranges are ignored to reduce noise.
+  - Reports at most one URL finding and one IP finding, each with up to 20 evidence entries and
+    low confidence, because an embedded URL or IP is only an indicator.
+
+Hard limits, from settings, so an adversarial file cannot force unbounded memory use:
+STATIC_STRINGS_MIN_LENGTH, STATIC_STRINGS_MAX_LENGTH and STATIC_STRINGS_MAX_COUNT. If the count
+cap is hit the analyzer returns `partial` with the reason, not a silent cut.
+
+Strings are stored as data only. They are never interpreted, evaluated or executed.
+
+Applies to every file type (it is not format specific). Known gap: the IPv4 pattern can match
+version-like strings such as "1.1.0.14", so some IP findings are false positives.
+"""
 
 from __future__ import annotations
 

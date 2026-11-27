@@ -1,4 +1,15 @@
-"""User models and registration/login request payloads."""
+"""Models for sign-up, sign-in and the user data returned by the API.
+
+- `RegisterIn`: name (1 to 80 characters), email and password (at most 256 characters). The
+  name is trimmed and must not be empty. The email is trimmed, lower-cased and checked for a
+  basic valid shape and a length limit. The minimum password length comes from AUTH_ settings
+  and is checked by the auth service.
+- `LoginIn`: email (trimmed and lower-cased) and password.
+- `UserOut`: what the API returns about a user: id, name, email and role. It has no password
+  hash.
+
+Request models reject unknown fields. Used by the auth endpoints and `AuthService`.
+"""
 
 from __future__ import annotations
 

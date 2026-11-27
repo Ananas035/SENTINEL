@@ -1,4 +1,15 @@
-"""Analysis run models: stored document, API response and per-mode result composition."""
+"""API response models for analysis runs.
+
+- `AnalysisCreated`: the small answer to an upload (run id, status, mode, sample id).
+- `AnalysisListItem`: the summary of a run used in lists: file name, size, type, hashes, the
+  options used, status, stage, any error text and the created, started and completed times.
+- `AnalysisOut`: the full view of one run. It adds the static result, the dynamic result and
+  the report, which are stored in their own collections and attached when a run is fetched.
+
+Static and dynamic results are separate fields; the models never merge them or compute a
+combined verdict. The models contain no owner id or file system path, so those cannot leak
+through the API. Used by the analysis endpoints and the analysis service.
+"""
 
 from __future__ import annotations
 

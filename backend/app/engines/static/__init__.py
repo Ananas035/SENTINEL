@@ -1,1 +1,6 @@
-"""Static analysis engine (phase 2): pefile, entropy, DIE, imports, scoring."""
+"""Static analysis engine: analyzes a file without running it and produces a StaticResult.
+
+Contains engine.py (orchestration), scoring.py (the single scorer and verdict rules),
+analyzers/ (one module per tool or technique) and config/ (versioned scoring policies).
+Only the PE pipeline is built so far.
+"""

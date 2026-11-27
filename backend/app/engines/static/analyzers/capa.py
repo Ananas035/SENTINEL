@@ -1,14 +1,34 @@
-"""capa capability detection (PE/ELF), via the capa command-line tool and its JSON output.
+"""capa capability detection for PE/ELF files, using the capa command-line tool and its JSON output.
 
-capa describes what a program *can* do; benign software has many capabilities, so these findings carry
-little weight on their own. Library rules (`lib: true`) are helpers, not capabilities, and are not reported.
-A run that times out, exits non-zero or prints an unrecognised shape is `failed`, never "no capabilities".
+What it does:
+  - Uses the capa executable named by STATIC_CAPA_PATH (nothing else is searched).
+  - Runs it as `capa -j [-r rules] [-s signatures] <sample>` with an argument list (no shell),
+    a timeout (STATIC_CAPA_TIMEOUT_SECONDS) and an output size cap.
+  - Parses the JSON strictly, drops library rules (`lib: true`, they are helpers and not
+    capabilities), and turns each capability into a Finding with the rule name, match addresses,
+    MBC ids and ATT&CK ids as evidence. The first ATT&CK id becomes the finding's MITRE technique.
+  - Records the capa version and a hash of the rules folder in the result for provenance.
+
+Meaning and weight: capa says what a program can do, and benign software has many capabilities.
+Findings are medium confidence and only weigh in if they map to an ATT&CK technique (the scorer
+also gives the capa module a lower weight).
+
+Failure handling: capa missing is `unavailable`; a timeout, a non-zero exit or output of an
+unrecognised shape is `failed`. None of these is ever reported as "no capabilities found".
+capa is optional, so it does not block a benign verdict, but it is slow and is the main reason a
+result can take minutes.
+
+Settings read: STATIC_CAPA_PATH, STATIC_CAPA_RULES_DIR, STATIC_CAPA_SIGNATURES_DIR (needed for a
+pip-installed capa, bundled in the standalone exe), STATIC_CAPA_TIMEOUT_SECONDS.
+
+Limits: the output cap is checked after capa finishes, so it does not limit memory while capa is
+running. capa currently runs in the same job as the fast analyzers; separate fast and heavy
+queues come with Celery.
 """
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from app.core.config import StaticSettings
 from app.engines.static.analyzers.base import Analyzer, AnalyzerContext, AnalyzerOutcome
@@ -18,18 +38,13 @@ from app.utils.tools import (
     ToolTimeout,
     ToolUnavailable,
     cached_dir_hash,
-    find_executable,
+    configured_file,
     run_tool,
     tool_version,
 )
 
-CAPA_NAMES = ("capa.exe", "capa")
 MAX_OUTPUT_BYTES = 128 * 1024 * 1024
 MAX_ADDRESSES = 5
-
-
-def find_capa(configured: str, external_dir: Path) -> Path | None:
-    return find_executable(configured, CAPA_NAMES, external_dir)
 
 
 def parse_capa_json(payload: str) -> tuple[list[dict], int, dict]:
@@ -110,30 +125,26 @@ class CapaAnalyzer(Analyzer):
     def timeout(self, settings: StaticSettings) -> float:
         return settings.capa_timeout_seconds + 15
 
-    def _capa(self, ctx: AnalyzerContext) -> Path | None:
-        return find_capa(ctx.settings.capa_path, ctx.settings.external_dir)
-
-    def check_available(self, ctx: AnalyzerContext) -> str | None:
-        if self._capa(ctx) is None:
-            return (
-                f"capa not found (STATIC_CAPA_PATH='{ctx.settings.capa_path}', searched "
-                f"{ctx.settings.external_dir} and PATH)"
-            )
+    def check_available(self, settings: StaticSettings) -> str | None:
+        if not settings.capa_path:
+            return "STATIC_CAPA_PATH is not set"
+        if configured_file(settings.capa_path) is None:
+            return f"capa not found at STATIC_CAPA_PATH={settings.capa_path}"
         return None
 
     def run(self, ctx: AnalyzerContext) -> AnalyzerOutcome:
         s = ctx.settings
-        capa = self._capa(ctx)
-        if capa is None:
+        capa = configured_file(s.capa_path)
+        if capa is None:  # removed after the availability check
             return AnalyzerOutcome(AnalyzerStatus.unavailable, reason="capa not found")
-        rules_dir = s.resolved_capa_rules_dir()
+        rules_dir = s.capa_rules_dir
         argv = [str(capa), "-j"]
         if rules_dir:
             argv += ["-r", str(rules_dir)]
         if s.capa_signatures_dir:
             argv += ["-s", s.capa_signatures_dir]
         argv.append(str(ctx.sample_path))
-        rules_version = cached_dir_hash(str(rules_dir), (".yml", ".yaml")) if rules_dir else "unrecorded"
+        rules_version = cached_dir_hash(rules_dir, (".yml", ".yaml")) if rules_dir else "unrecorded"
         meta = dict(versions={"capa_engine": tool_version(capa)}, db_versions={"capa": rules_version})
         try:
             payload = run_tool(argv, s.capa_timeout_seconds, MAX_OUTPUT_BYTES, "capa")

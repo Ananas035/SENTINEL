@@ -1,0 +1,239 @@
+"""Unit tests for the VMware controller (app/engines/dynamic/vmware.py), using a vmrun stand-in.
+
+Covered:
+  - config_problems names every missing VMWARE_ setting and is empty when all are set.
+  - network_problem: host-only and isolated custom networks pass; NAT, bridged, a custom adapter
+    on the default NAT/bridged VMnet, and an adapter with no connection type are refused.
+  - Each controller step runs the documented vmrun command with the right arguments, guest login
+    flags come before the command, and the guest login is sent only for the file copy.
+  - A failing vmrun command raises VmwareError with the password, the .vmx path and host paths
+    removed from the message.
+  - The VM is only started when it is not already running; waiting for VMware Tools handles
+    "ready after a few polls", "not installed" and "never ready".
+  - The sample copy retries and then gives up; a refused network check powers the VM off.
+  - The real runner turns a timeout into a clean error that does not contain the arguments
+    (so the password cannot leak through it).
+No VMware is used, so none of this proves the real vmrun behaves the same way.
+"""
+
+import sys
+
+import pytest
+
+from app.core.config import VmwareSettings
+from app.engines.dynamic.vmware import (
+    VmwareController,
+    VmwareError,
+    config_problems,
+    default_runner,
+    network_problem,
+    read_vmx,
+    tool_report,
+)
+from tests.helpers.vmrun_stub import VmrunStub
+
+PASSWORD = "s3cret-guest-pw"
+
+
+@pytest.fixture
+def paths(tmp_path):
+    vmrun = tmp_path / "vmrun.exe"
+    vmrun.write_text("")
+    vmx = tmp_path / "win10.vmx"
+    vmx.write_text('ethernet0.present = "TRUE"\nethernet0.connectionType = "hostonly"\n')
+    return vmrun, vmx
+
+
+@pytest.fixture
+def settings(paths):
+    vmrun, vmx = paths
+    return VmwareSettings(
+        vmrun_path=str(vmrun), win_vmx_path=str(vmx), win_snapshot="clean", guest_user="analyst",
+        guest_password=PASSWORD, tools_timeout_seconds=9,
+    )
+
+
+async def no_sleep(_seconds):
+    return None
+
+
+def make(settings, **stub_kwargs):
+    stub = VmrunStub(settings.win_vmx_path, **stub_kwargs)
+    return VmwareController(settings, runner=stub, sleep=no_sleep), stub
+
+
+# --------------------------------------------------------------------------- configuration
+def test_config_problems_lists_every_missing_setting():
+    problems = config_problems(VmwareSettings())
+    assert [p.split(" ")[0] for p in problems] == [
+        "VMWARE_VMRUN_PATH", "VMWARE_WIN_VMX_PATH", "VMWARE_WIN_SNAPSHOT", "VMWARE_GUEST_USER", "VMWARE_GUEST_PASSWORD",
+    ]
+
+
+def test_config_problems_rejects_paths_that_do_not_exist(tmp_path):
+    s = VmwareSettings(vmrun_path=str(tmp_path / "nope"), win_vmx_path=str(tmp_path / "nope.vmx"),
+                       win_snapshot="c", guest_user="u", guest_password="p")
+    assert [p for p in config_problems(s) if "existing file" in p] and len(config_problems(s)) == 2
+
+
+def test_complete_settings_have_no_problems(settings):
+    assert config_problems(settings) == []
+    assert all(problem is None for _, _, problem in tool_report(settings))
+
+
+def test_tool_report_flags_a_nat_adapter(settings, paths):
+    paths[1].write_text('ethernet0.present = "TRUE"\nethernet0.connectionType = "nat"\n')
+    rows = {name: problem for name, _, problem in tool_report(settings)}
+    assert rows["vm_network"] and "nat" in rows["vm_network"] and rows["windows_vm"] is None
+
+
+def test_guest_sample_dir_trailing_slash_is_removed():
+    assert VmwareSettings(guest_sample_dir="C:\\Samples\\\\").guest_sample_dir == "C:\\Samples"
+
+
+def test_sample_goes_to_the_guest_users_desktop_unless_a_folder_is_set():
+    assert VmwareSettings(guest_user="analyst").sample_dir == "C:\\Users\\analyst\\Desktop"
+    assert VmwareSettings(guest_user="analyst", guest_sample_dir="C:\\Samples").sample_dir == "C:\\Samples"
+
+
+# ------------------------------------------------------------------------------ network check
+@pytest.mark.parametrize(
+    "vmx_text, expected",
+    [
+        ('ethernet0.present = "TRUE"\nethernet0.connectionType = "hostonly"', None),
+        ('ethernet0.present = "TRUE"\nethernet0.connectionType = "custom"\nethernet0.vnet = "VMnet2"', None),
+        ('ethernet0.present = "FALSE"\nethernet0.connectionType = "nat"', None),
+        ('displayName = "no network adapter"', None),
+        ('ethernet0.present = "TRUE"\nethernet0.connectionType = "nat"', "nat"),
+        ('ethernet0.present = "TRUE"\nethernet0.connectionType = "bridged"', "bridged"),
+        ('ethernet0.present = "TRUE"\nethernet0.connectionType = "custom"\nethernet0.vnet = "VMnet8"', "vmnet8"),
+        ('ethernet0.present = "TRUE"\nethernet0.connectionType = "custom"\nethernet0.vnet = "VMnet0"', "vmnet0"),
+        ('ethernet0.present = "TRUE"', "no recognised"),
+        ('ethernet0.present = "TRUE"\nethernet0.connectionType = "hostonly"\n'
+         'ethernet1.present = "TRUE"\nethernet1.connectionType = "nat"', "ethernet1"),
+    ],
+)
+def test_network_problem(tmp_path, vmx_text, expected):
+    f = tmp_path / "a.vmx"
+    f.write_text(vmx_text)
+    problem = network_problem(read_vmx(f))
+    assert (problem is None) if expected is None else (expected in problem)
+
+
+def test_vmx_keys_are_case_insensitive(tmp_path):
+    f = tmp_path / "a.vmx"
+    f.write_text('Ethernet0.Present = "TRUE"\nEthernet0.ConnectionType = "NAT"')
+    assert network_problem(read_vmx(f)) is not None
+
+
+# ------------------------------------------------------------------------------- vmrun steps
+async def test_revert_runs_the_documented_command(settings):
+    vm, stub = make(settings)
+    await vm.revert_to_clean_snapshot()
+    assert stub.calls == [[settings.vmrun_path, "-T", "ws", "revertToSnapshot", settings.win_vmx_path, "clean"]]
+
+
+async def test_failed_command_error_has_no_password_or_host_path(settings):
+    leaked = f"Error: bad guest login {PASSWORD} for {settings.win_vmx_path} and D:\\Samples\\x.bin"
+    vm, _ = make(settings, fail_on={"revertToSnapshot": (1, leaked)})
+    with pytest.raises(VmwareError) as exc:
+        await vm.revert_to_clean_snapshot()
+    message = str(exc.value)
+    assert message.startswith("vmrun revertToSnapshot failed")
+    assert PASSWORD not in message and settings.win_vmx_path not in message and "D:\\" not in message
+
+
+async def test_output_starting_with_error_counts_as_failure_even_with_exit_code_zero(settings):
+    from app.engines.dynamic.vmware import VmrunResult
+
+    controller = VmwareController(settings, runner=lambda a, t: VmrunResult(0, "Error: The snapshot does not exist"), sleep=no_sleep)
+    with pytest.raises(VmwareError, match="snapshot does not exist"):
+        await controller.revert_to_clean_snapshot()
+
+
+async def test_starts_the_vm_only_when_it_is_not_running(settings):
+    vm, stub = make(settings, running=False)
+    assert await vm.ensure_started() == "started"
+    assert stub.commands == ["list", "start"] and stub.calls[1][-1] == "gui"
+    vm2, stub2 = make(settings, running=True)
+    assert await vm2.ensure_started() == "already_running"
+    assert stub2.commands == ["list"]
+
+
+async def test_start_mode_nogui_is_passed_through(settings):
+    s = settings.model_copy(update={"start_mode": "nogui"})
+    vm, stub = make(s)
+    await vm.ensure_started()
+    assert stub.calls[1][-1] == "nogui"
+
+
+async def test_wait_for_tools_polls_until_running(settings):
+    vm, stub = make(settings, tools=("unknown", "installed", "running"))
+    await vm.wait_for_tools()
+    assert stub.commands == ["checkToolsState"] * 3
+
+
+async def test_wait_for_tools_stops_at_not_installed(settings):
+    vm, stub = make(settings, tools=("notInstalled",))
+    with pytest.raises(VmwareError, match="not installed"):
+        await vm.wait_for_tools()
+    assert len(stub.calls) == 1
+
+
+async def test_wait_for_tools_gives_up_after_the_timeout(settings):
+    vm, stub = make(settings, tools=("installed",))
+    with pytest.raises(VmwareError, match="did not report ready within 9s"):
+        await vm.wait_for_tools()
+    assert len(stub.calls) == 3  # 9s timeout / 3s poll
+
+
+async def test_copy_sends_the_guest_login_before_the_command(settings, tmp_path):
+    sample = tmp_path / "abc"
+    sample.write_bytes(b"x")
+    vm, stub = make(settings)
+    await vm.copy_sample_to_guest(sample, "C:\\Users\\Public\\sentinel_1")
+    assert stub.calls[0][3:] == [
+        "-gu", "analyst", "-gp", PASSWORD, "copyFileFromHostToGuest",
+        settings.win_vmx_path, str(sample), "C:\\Users\\Public\\sentinel_1",
+    ]
+
+
+async def test_copy_retries_then_succeeds(settings, tmp_path):
+    vm, stub = make(settings, fail_on={"copyFileFromHostToGuest": ([1, 1, 0], "Error: guest not ready")})
+    await vm.copy_sample_to_guest(tmp_path / "s", "C:\\x")
+    assert stub.commands == ["copyFileFromHostToGuest"] * 3
+
+
+async def test_copy_gives_up_after_five_attempts_without_leaking(settings, tmp_path):
+    vm, stub = make(settings, fail_on={"copyFileFromHostToGuest": (1, f"Error: {PASSWORD} {tmp_path / 's'}")})
+    with pytest.raises(VmwareError) as exc:
+        await vm.copy_sample_to_guest(tmp_path / "s", "C:\\x")
+    assert len(stub.calls) == 5 and "after 5 attempts" in str(exc.value)
+    assert PASSWORD not in str(exc.value) and str(tmp_path) not in str(exc.value)
+
+
+async def test_refused_network_powers_the_vm_off(settings, paths):
+    paths[1].write_text('ethernet0.present = "TRUE"\nethernet0.connectionType = "nat"\n')
+    vm, stub = make(settings, running=True)
+    with pytest.raises(VmwareError, match="network_not_isolated"):
+        await vm.ensure_network_isolated()
+    assert stub.commands == ["stop"] and stub.calls[0][-1] == "hard" and stub.running is False
+
+
+async def test_accepted_network_runs_no_command(settings):
+    vm, stub = make(settings)
+    await vm.ensure_network_isolated()
+    assert stub.calls == []
+
+
+# ------------------------------------------------------------------------------ real runner
+def test_real_runner_timeout_error_does_not_contain_the_arguments():
+    with pytest.raises(VmwareError) as exc:
+        default_runner([sys.executable, "-c", "import time; time.sleep(5)", "-gp", PASSWORD], 0.3)
+    assert PASSWORD not in str(exc.value) and "did not finish within" in str(exc.value)
+    assert exc.value.__cause__ is None
+
+
+def test_real_runner_reports_a_missing_executable(tmp_path):
+    with pytest.raises(VmwareError, match="could not be started"):
+        default_runner([str(tmp_path / "no-such-vmrun")], 5)

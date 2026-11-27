@@ -1,4 +1,13 @@
-"""Contract every analysis engine implements (static in phase 2, dynamic in phase 3)."""
+"""The contract every analysis engine follows (static now, dynamic in phase 3).
+
+An engine has one method, `run(analysis)`. It receives the internal analysis document (which
+includes the path of the stored sample), performs the analysis, saves its own result, and
+raises an exception if it cannot finish. It never returns a made-up result on failure.
+
+The engine does not set the run's final status. The pipeline (`app/jobs/pipeline.py`) does that
+from whether `run` returned or raised. Static and dynamic engines are independent and never
+combine their results.
+"""
 
 from __future__ import annotations
 

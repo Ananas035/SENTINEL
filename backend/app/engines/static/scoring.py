@@ -1,8 +1,29 @@
-"""The only scoring computation in the static engine.
+"""The only scoring computation in the static engine: policy loading, scorer and verdict rules.
 
-A versioned policy (JSON) + a pure scorer + the verdict rules. Same findings and policy give the same score.
-Overlap control: findings share a cap by evidence_group, else MITRE technique, else (untagged) module.
-Mitigating (higher_is_safer) findings subtract; they are never summed with the risk sign."""
+Three parts live here:
+  1. ScoringPolicy / load_policy(): a versioned JSON file (engines/static/config/<version>.json)
+     holding confidence factors, per-module weights, caps and verdict thresholds. Nothing about
+     weighting is hardcoded in code, so a new calibrated policy is just a new version file.
+  2. compute_score(): a pure function. The same findings and the same policy always give the
+     same score. For each finding: severity x confidence factor x module weight.
+  3. decide(): turns the score into a verdict tier and decides whether it is final or
+     provisional.
+
+Overlap control (so one thing found by several tools is not counted several times):
+  findings share one cap by evidence_group if they have one (for example "packing"), else by
+  MITRE technique, else (untagged) by module. Only the capped amount is added to the score.
+
+Polarity: findings marked higher_is_safer (for example a valid signature) are mitigation. They
+are capped and subtracted, never added with the risk sign. Non-static findings are rejected.
+
+Verdict rules: benign_leaning, suspicious, malicious_leaning by threshold. If the file could not
+be parsed there is no score and the verdict is insufficient_evidence. If a required analyzer did
+not complete, the score is provisional and a benign outcome is replaced by insufficient_evidence.
+
+Called by: engines/static/engine.py. Known gap: the shipped policy "placeholder-v0" is a
+placeholder, not calibrated against a labeled dataset yet; its weights and thresholds are only
+a starting point.
+"""
 
 from __future__ import annotations
 

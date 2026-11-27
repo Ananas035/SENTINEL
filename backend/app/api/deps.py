@@ -1,4 +1,19 @@
-"""FastAPI dependencies: wiring of settings, repositories and services per request."""
+"""FastAPI dependencies: gives each request its settings, services and the signed-in user.
+
+The endpoints never build repositories or services themselves; they declare one of the
+`...Dep` types from this file and FastAPI supplies it. Everything is created per request from
+the shared objects stored on `app.state` at startup (settings, database, sample storage, job
+runner).
+
+Provides:
+- `SettingsDep`: the loaded settings.
+- `AuthServiceDep` and `AnalysisServiceDep`: services wired to their repositories.
+- `CurrentUser`: the authenticated user, or a 401 `not_authenticated` error.
+
+Authentication: the session token is read from an `Authorization: Bearer ...` header if one is
+present, otherwise from the httpOnly session cookie. The token is checked by the auth service;
+this file only extracts it.
+"""
 
 from __future__ import annotations
 

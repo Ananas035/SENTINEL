@@ -1,5 +1,16 @@
-"""YARA (real yara-python, rules written per test) and capa (parser on real captured output; the real
-capa CLI runs only where it and a rules folder are available)."""
+"""Tests the YARA and capa analyzers.
+
+YARA runs for real (yara-python) with rule files that each test writes, against the real
+benign_t32.exe. Covered: a match becomes a finding with real offsets and a MITRE tag; no match
+is a success with zero findings; a broken rule file is skipped and the result is "partial"
+while valid rules still run; no rules means "unavailable" (and blocks required coverage); the
+match cap is reported as "partial".
+capa is tested through its parser, using a trimmed real capa 10.0.0 JSON output saved in
+fixtures/capa_outputs/. Covered: library rules are excluded, ATT&CK ids become MITRE
+techniques, unrecognised output is rejected, a missing capa is "unavailable", and documents
+are "skipped". Only the last test runs the real capa CLI, and it is skipped when capa and a
+rules folder are not found (STATIC_CAPA_PATH and STATIC_CAPA_RULES_DIR).
+"""
 
 import asyncio
 import json
@@ -11,18 +22,17 @@ from app.core.config import StaticSettings
 from app.engines.static.analyzers.base import AnalyzerContext, run_analyzer
 from app.engines.static.analyzers.capa import (
     CapaAnalyzer,
-    find_capa,
     normalize,
     parse_capa_json,
 )
 from app.engines.static.analyzers.yara_scan import YaraAnalyzer
-from app.utils.tools import ToolOutputError
+from app.utils.tools import ToolOutputError, configured_file
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 SAMPLE = FIXTURES / "benign_t32.exe"
 CAPA_JSON = (FIXTURES / "capa_outputs" / "benign_t32.json").read_text()
 _S = StaticSettings()
-REAL_CAPA = find_capa(_S.capa_path, _S.external_dir) and _S.resolved_capa_rules_dir()
+REAL_CAPA = configured_file(_S.capa_path) and _S.capa_rules_dir
 
 DOS_RULE = 'rule DosStub { meta: description = "has a DOS stub" mitre_attack = "T1027" strings: $a = "This program cannot be run in DOS mode" condition: $a }'
 
@@ -69,7 +79,7 @@ def test_yara_bad_rule_file_is_skipped_and_reported_as_partial(rules_dir):
 
 def test_yara_without_rules_is_unavailable_and_blocks_required_coverage(tmp_path):
     out = run(YaraAnalyzer(), StaticSettings(yara_rules_dir=str(tmp_path / "missing")))
-    assert out.record.status == "unavailable" and out.record.required and "no YARA rules" in out.record.reason
+    assert out.record.status == "unavailable" and out.record.required and "STATIC_YARA_RULES_DIR" in out.record.reason
 
 
 def test_yara_match_cap_is_reported_as_partial(tmp_path):
@@ -105,7 +115,7 @@ def test_capa_unrecognised_output_is_rejected(payload):
 
 
 def test_capa_missing_is_unavailable_not_zero_capabilities(tmp_path):
-    out = run(CapaAnalyzer(), StaticSettings(capa_path=str(tmp_path / "nope"), external_dir=tmp_path))
+    out = run(CapaAnalyzer(), StaticSettings(capa_path=str(tmp_path / "nope")))
     assert out.record.status == "unavailable" and not out.record.required
 
 
@@ -115,7 +125,7 @@ def test_capa_skipped_for_documents(tmp_path):
 
 
 @pytest.mark.skipif(
-    not REAL_CAPA, reason="capa and its rules folder not found (STATIC_CAPA_PATH / external/capa)"
+    not REAL_CAPA, reason="capa and its rules folder not found (STATIC_CAPA_PATH and STATIC_CAPA_RULES_DIR)"
 )
 def test_real_capa_scans_a_real_pe():
     out = run(CapaAnalyzer(), StaticSettings())

@@ -1,4 +1,33 @@
-"""StaticEngine: picks the analyzer group for a file type, runs it, assembles and stores the StaticResult."""
+"""StaticEngine: the orchestrator of one static analysis run.
+
+What it does:
+  - Picks the analyzer group for the sample's file type (today only "pe"; ELF, PDF and Office
+    groups are added as those pipelines are built). A type with no group is reported honestly as
+    a router error, never as a clean result.
+  - Runs every analyzer of the group at the same time, each one isolated by run_analyzer() with
+    its own timeout, so one slow or crashing analyzer cannot stop the others.
+  - assemble() turns the analyzer outputs into one StaticResult: the analyzer ledger, the
+    findings, coverage (complete / partial / insufficient), the score, the verdict, tool and
+    signature-database versions, and the raw per-analyzer data.
+  - Saves the result through ResultRepository and moves the run's stage to static_complete.
+
+Where it fits:
+  Called by the job pipeline (app/jobs/pipeline.py) for runs whose mode is "static". It uses the
+  analyzers in engines/static/analyzers/ and the single scorer in engines/static/scoring.py.
+
+Rules it enforces:
+  - Required analyzers (parse step, DIE, YARA for PE) must all be "success", otherwise coverage
+    is not complete, the score is provisional, and a benign outcome becomes insufficient_evidence.
+  - A file that cannot be parsed gets no score at all (insufficient_evidence).
+  - Analyzers with status failed, unavailable or partial are listed in coverage.gaps, never hidden.
+  - The scoring policy is loaded once at startup (STATIC_SCORING_CONFIG_VERSION), so a missing
+    policy file fails at boot, not in the middle of an analysis.
+  - If saving the result fails, the exception propagates and the run is marked failed, never
+    completed.
+
+Limits: the group table only covers PE for now, and the policy in use (placeholder-v0) is
+uncalibrated, so scores and verdicts are provisional by design.
+"""
 
 from __future__ import annotations
 
@@ -67,6 +96,28 @@ _GROUPS = {"pe": _pe_group}
 def group_for(file_type: str) -> AnalyzerGroup | None:
     factory = _GROUPS.get(file_type)
     return factory() if factory else None
+
+
+def tool_report(settings: StaticSettings) -> list[tuple[str, str, str | None]]:
+    """What each static analyzer needs and whether it is ready, for the startup check.
+
+    Returns one (analyzer name, "required for pe" or "optional", problem or None) row per
+    analyzer. None means the analyzer can run. Reads settings only; it never opens a sample.
+    """
+    rows: list[tuple[str, str, str | None]] = []
+    seen: set[str] = set()
+    for factory in _GROUPS.values():
+        for analyzer in factory().analyzers:
+            if analyzer.name in seen:
+                continue
+            seen.add(analyzer.name)
+            role = f"required for {', '.join(sorted(analyzer.required_for))}" if analyzer.required_for else "optional"
+            try:
+                problem = analyzer.check_available(settings)
+            except Exception as exc:  # noqa: BLE001 - a broken check must not stop the app
+                problem = f"availability check failed: {exc}"
+            rows.append((analyzer.name, role, problem))
+    return rows
 
 
 ENGINE_VERSION = "static-engine/0.1.0"

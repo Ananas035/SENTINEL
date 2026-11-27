@@ -15,6 +15,6 @@ signify>=0.7               # Authenticode verification (pulls in oscrypto)
 # ("Error detecting the version of libcrypto"). Authenticode then reports `unavailable`
 # instead of crashing. Windows is not affected. Fix on Linux:
 #   pip install "git+https://github.com/wbond/oscrypto.git@1547f535001ba568b239b8797465536759c742a3"
-# Not on PyPI / not pip-installed (put these in backend/external/ or set their path in .env):
+# Not on PyPI / not pip-installed (set their paths in .env, see SETUP.md):
 #   Detect It Easy (diec) and the capa CLI.
-yara-python>=4.5            # YARA scanning (rules go in <external>/YARA/rules)
+yara-python>=4.5            # YARA scanning (the rules folder is set in .env)

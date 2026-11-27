@@ -1,4 +1,23 @@
-"""Password hashing and session tokens."""
+"""Password hashing and session tokens: the only place these security primitives are used.
+
+Passwords:
+- `hash_password` / `verify_password` use bcrypt (12 rounds) with a random salt per password.
+  The password is first hashed with SHA-256 and base64-encoded, because bcrypt only reads the
+  first 72 bytes and would otherwise silently cut long passphrases.
+- `verify_password` returns False (never raises) for a malformed stored hash.
+- `DUMMY_HASH` is a throwaway hash. The login code checks against it when the account does not
+  exist so that unknown and known accounts take the same time (this avoids revealing which
+  usernames exist).
+
+Session tokens:
+- `create_access_token` makes a signed JWT (HS256) holding the user id, issue time, expiry and
+  a random token id. The signing key is AUTH_SECRET_KEY and the lifetime is
+  AUTH_ACCESS_TOKEN_MINUTES.
+- `decode_access_token` returns the user id, or None for anything invalid, expired, unsigned
+  or without the required `sub` and `exp` claims. Only the expected algorithm is accepted.
+
+Used by `AuthService`. Passwords and tokens are never logged.
+"""
 
 from __future__ import annotations
 

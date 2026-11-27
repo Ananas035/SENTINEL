@@ -1,0 +1,165 @@
+"""End-to-end tests of the dynamic engine through the HTTP API, using a vmrun stand-in.
+
+Each test uploads a PE in dynamic mode and waits for the run to finish. Covered:
+  - Success: the run completes; vmrun is called in the order restore snapshot, list, start,
+    check VMware Tools, copy; the stored result has the steps, verdict `inconclusive`, the gaps
+    in coverage, a random guest file name (not the uploaded name), and no host path anywhere.
+  - A VM that is already running (snapshot taken powered on) is not started again.
+  - Any failing step fails the run with the step name in the error, no stored result, and no
+    password or host path in the error.
+  - A NAT adapter is refused with `network_not_isolated` and the VM is powered off.
+  - Incomplete VMWARE_ settings fail the run with `dynamic_not_configured` naming them.
+  - Two dynamic runs never overlap: their vmrun commands appear one run after the other.
+The sample copied into the guest is the stored sample on the host. No VMware is used; see
+STATUS.md for what this does and does not prove. Uses mongomock.
+"""
+
+import json
+
+import pytest
+
+from app.core.config import VmwareSettings
+from app.engines.dynamic.engine import DynamicEngine
+from app.engines.dynamic.vmware import VmwareController
+from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.result_repository import ResultRepository
+from app.schemas.common import AnalysisMode
+from tests.helpers.vmrun_stub import VmrunStub
+from tests.integration.test_analyses_api import upload, wait_for
+from tests.conftest import PASSWORD as USER_PASSWORD
+
+GUEST_PASSWORD = "guest-pw-1234"
+SAMPLE_NAME = "invoice_final.exe"
+
+
+async def no_sleep(_seconds):
+    return None
+
+
+@pytest.fixture
+def vm(tmp_path):
+    vmrun = tmp_path / "vmrun.exe"
+    vmrun.write_text("")
+    vmx = tmp_path / "vms" / "win10.vmx"
+    vmx.parent.mkdir()
+    vmx.write_text('ethernet0.present = "TRUE"\nethernet0.connectionType = "hostonly"\n')
+    settings = VmwareSettings(
+        vmrun_path=str(vmrun), win_vmx_path=str(vmx), win_snapshot="clean-base",
+        guest_user="analyst", guest_password=GUEST_PASSWORD,
+    )
+    return settings, vmx
+
+
+@pytest.fixture
+def dynamic_client(make_client, db, vm):
+    settings, _ = vm
+
+    def _make(stub: VmrunStub, vmware_settings=None):
+        s = vmware_settings or settings
+        engine = DynamicEngine(
+            s, ResultRepository(db), AnalysisRepository(db),
+            controller=VmwareController(s, runner=stub, sleep=no_sleep),
+        )
+        client = make_client(engines={AnalysisMode.DYNAMIC: engine})
+        client.post("/api/auth/register", json={"name": "A", "email": "a@example.com", "password": USER_PASSWORD})
+        return client
+
+    return _make
+
+
+def finish(client):
+    created = upload(client, mode="dynamic", name=SAMPLE_NAME).json()
+    return wait_for(client, created["analysis_id"], lambda d: d["status"] in ("completed", "failed"), timeout=10)
+
+
+def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp_path):
+    settings, vmx = vm
+    stub = VmrunStub(str(vmx))
+    doc = finish(dynamic_client(stub))
+    assert doc["status"] == "completed" and doc["error"] is None
+
+    assert stub.commands == ["revertToSnapshot", "list", "start", "checkToolsState", "copyFileFromHostToGuest"]
+    assert stub.calls[0][-2:] == [str(vmx), "clean-base"]
+    copy = stub.calls[-1]
+    host_source, guest_target = copy[-2], copy[-1]
+    assert host_source.endswith(doc["sample_id"]) and "data" in host_source  # the stored, hash-named sample
+    assert guest_target.startswith("C:\\Users\\analyst\\Desktop\\sentinel_") and "." not in guest_target.rsplit("\\", 1)[1]
+    assert SAMPLE_NAME not in guest_target
+
+    r = doc["dynamic_result"]
+    assert [s["name"] for s in r["steps"]] == [
+        "restore_clean_snapshot", "network_check", "start_vm", "wait_for_vmware_tools", "copy_sample_to_guest",
+    ]
+    assert r["dynamic_verdict"] == "inconclusive" and r["stop_reason"] == "not_executed"
+    assert r["cleanup_status"] == "not_cleaned" and r["coverage"]["required_gate_passed"] is False
+    assert {g["name"] for g in r["coverage"]["gaps"]} >= {"sample_execution", "sysmon_telemetry"}
+    assert r["findings"] == [] and r["sample_sha256"] == doc["sample_id"]
+    assert r["environment"]["vm_name"] == "win10" and r["environment"]["guest_sample_path"] == guest_target
+    assert str(tmp_path) not in json.dumps(doc)  # no host path anywhere in the API response
+    assert GUEST_PASSWORD not in json.dumps(doc)
+
+
+def test_a_vm_that_is_already_running_is_not_started_again(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx), running=True)
+    doc = finish(dynamic_client(stub))
+    assert doc["status"] == "completed" and "start" not in stub.commands
+    assert [s["detail"] for s in doc["dynamic_result"]["steps"] if s["name"] == "start_vm"] == ["already_running"]
+
+
+def test_a_failing_step_fails_the_run_without_a_result(dynamic_client, vm):
+    _, vmx = vm
+    leak = f"Error: login {GUEST_PASSWORD} failed for {vmx}"
+    stub = VmrunStub(str(vmx), fail_on={"start": (1, leak)})
+    doc = finish(dynamic_client(stub))
+    assert doc["status"] == "failed" and doc["dynamic_result"] is None
+    assert doc["error"].startswith("start_vm: vmrun start failed")
+    assert GUEST_PASSWORD not in doc["error"] and str(vmx) not in doc["error"]
+    assert "copyFileFromHostToGuest" not in stub.commands  # nothing after the failed step
+
+
+def test_snapshot_restore_failure_stops_the_run_before_anything_else(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx), fail_on={"revertToSnapshot": (1, "Error: The snapshot does not exist")})
+    doc = finish(dynamic_client(stub))
+    assert doc["status"] == "failed" and doc["error"].startswith("restore_clean_snapshot:")
+    assert stub.commands == ["revertToSnapshot"]
+
+
+def test_copy_failure_after_retries_fails_the_run(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx), fail_on={"copyFileFromHostToGuest": (1, "Error: A file was not found")})
+    doc = finish(dynamic_client(stub))
+    assert doc["status"] == "failed" and doc["error"].startswith("copy_sample_to_guest:")
+    assert stub.commands.count("copyFileFromHostToGuest") == 5
+
+
+def test_nat_adapter_is_refused_and_the_vm_is_powered_off(dynamic_client, vm):
+    _, vmx = vm
+    vmx.write_text('ethernet0.present = "TRUE"\nethernet0.connectionType = "nat"\n')
+    stub = VmrunStub(str(vmx))
+    doc = finish(dynamic_client(stub))
+    assert doc["status"] == "failed" and "network_not_isolated" in doc["error"]
+    assert stub.commands == ["revertToSnapshot", "stop"]  # never started, never copied
+
+
+def test_incomplete_settings_fail_with_the_names_of_the_missing_ones(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx))
+    doc = finish(dynamic_client(stub, VmwareSettings()))
+    assert doc["status"] == "failed" and doc["error"].startswith("dynamic_not_configured")
+    assert "VMWARE_VMRUN_PATH" in doc["error"] and "VMWARE_GUEST_PASSWORD" in doc["error"]
+    assert stub.calls == []
+
+
+def test_two_runs_never_use_the_vm_at_the_same_time(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx), delay=0.05)  # slow enough that the two runs really overlap in time
+    client = dynamic_client(stub)
+    ids = [upload(client, mode="dynamic").json()["analysis_id"] for _ in range(2)]
+    for analysis_id in ids:
+        wait_for(client, analysis_id, lambda d: d["status"] in ("completed", "failed"), timeout=10)
+    one_run = ["revertToSnapshot", "list", "start", "checkToolsState", "copyFileFromHostToGuest"]
+    # the second run restores the snapshot (the stub keeps the VM running, so it skips start)
+    assert stub.commands[:5] == one_run
+    assert stub.commands[5:] == ["revertToSnapshot", "list", "checkToolsState", "copyFileFromHostToGuest"]

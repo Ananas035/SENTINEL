@@ -1,4 +1,17 @@
-"""Application errors and the JSON error contract: ``{"error": code, "detail": text}``."""
+"""Application errors and the one JSON error format the API returns.
+
+Every error response has the shape `{"error": "<machine_code>", "detail": "<readable text>"}`
+(`detail` is left out when there is nothing to add), so the frontend handles all failures the
+same way.
+
+- `AppError(code, status_code, detail)`: raised by services and endpoints for expected
+  failures (not found, not authenticated, invalid upload, and so on).
+- `register_error_handlers(app)`: turns `AppError`, FastAPI request-validation errors
+  (code `validation_error`, status 422, reports only the first problem) and generic HTTP errors
+  (404 becomes `not_found`) into that format.
+
+Messages are written for the user; stack traces and internal details are not put in responses.
+"""
 
 from __future__ import annotations
 

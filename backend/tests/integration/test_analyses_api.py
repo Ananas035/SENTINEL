@@ -1,4 +1,20 @@
-"""Tests the upload/analysis API: validation, limits, ownership, run lifecycle and honest failure."""
+"""Tests the upload and analysis API end to end: validation, limits, ownership and run lifecycle.
+
+Uses the in-memory database and a test client, and fake engines where the engine itself is
+not the subject. Covered:
+  - Auth: every endpoint needs a signed-in user.
+  - Upload: the sample is stored read-only under its SHA-256, the temp folder is left empty,
+    and the same bytes get distinct analysis IDs but only one stored file.
+  - Rejections: wrong file type, empty file, too large and unknown options leave nothing behind
+    on disk or in the database. There is no "both" mode, and static and dynamic options are
+    validated separately.
+  - Honest failure: a dynamic run with no VM settings fails with "dynamic_not_configured" and has
+    no report. A mode with no engine at all fails with "engine_not_implemented".
+  - Run lifecycle: engine success and failure are recorded; runs unfinished at startup are
+    marked failed ("server_restarted").
+  - Ownership: one user cannot read another user's analyses; the list is newest first.
+Limit: mongomock is not a real MongoDB.
+"""
 
 import hashlib
 import json
@@ -94,11 +110,11 @@ def test_dynamic_options_defaults_and_bounds(auth_client):
     assert upload(auth_client, mode="dynamic", options="not-json").status_code == 422
 
 
-def test_without_engine_run_fails_honestly(auth_client):
-    # The dynamic engine does not exist until phase 3, so a dynamic run must fail visibly.
+def test_dynamic_without_vm_settings_fails_honestly(auth_client):
+    # No VMWARE_ settings in the test environment, so a dynamic run must fail visibly and say why.
     created = upload(auth_client, mode="dynamic").json()
     doc = wait_for(auth_client, created["analysis_id"], lambda d: d["status"] != "queued")
-    assert doc["status"] == "failed" and doc["error"].startswith("engine_not_implemented")
+    assert doc["status"] == "failed" and doc["error"].startswith("dynamic_not_configured")
     assert doc["static_result"] is None and doc["report"] is None
     rep = auth_client.get(f"/api/analyses/{created['analysis_id']}/report")
     assert (rep.status_code, rep.json()["error"]) == (409, "report_not_ready")

@@ -1,4 +1,13 @@
-"""Collection names, in one place."""
+"""MongoDB collection names, defined once so no other file spells them out as plain strings.
+
+- USERS: accounts (email, password hash).
+- SAMPLES: one document per unique uploaded file, keyed by its SHA-256.
+- ANALYSES: one document per analysis run (mode, status, stage, owner, options).
+- STATIC_RESULTS / DYNAMIC_RESULTS: stored results, one document per run and revision.
+- REPORTS: generated reports, one document per run and revision.
+
+Used by the repositories and by `indexes.py`.
+"""
 
 USERS = "users"
 SAMPLES = "samples"

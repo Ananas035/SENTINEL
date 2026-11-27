@@ -1,4 +1,19 @@
-"""Persistence for analysis runs: create, status/stage updates, listing, startup recovery of stuck runs."""
+"""Database access for analysis runs (the `analyses` collection).
+
+One document per run. This class creates runs, reads them, and moves them through their status
+(queued, running, completed, failed) and their progress stage. It is the only code that reads
+or writes this collection; services and the job pipeline call it instead of using MongoDB.
+
+Main methods:
+- `create`, `get_for_owner`, `list_for_owner`: used by the API side. These reads hide internal
+  fields (`_id`, the stored file path and the owner id), and `get_for_owner` and
+  `list_for_owner` filter by owner, so a user can never read another user's runs.
+- `get_internal`: unfiltered read for the job pipeline, which needs the stored file path.
+- `set_running`, `set_stage`, `set_completed`, `set_failed`: status changes. Error text is cut
+  to 2000 characters.
+- `fail_unfinished`: at startup, marks runs still queued or running as failed, because a run
+  whose process died can never finish. This prevents runs that hang forever.
+"""
 
 from __future__ import annotations
 

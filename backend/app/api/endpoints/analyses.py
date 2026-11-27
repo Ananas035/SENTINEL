@@ -1,4 +1,17 @@
-"""Analysis endpoints: upload a sample and start a run, list runs, fetch one run, fetch its report."""
+"""Analysis endpoints: upload a sample and start a run, list runs, fetch a run or its report.
+
+Routes (all under /api/analyses, all require a signed-in user):
+- POST ""                  upload a file with `mode` (static or dynamic) and optional JSON
+                           `options`; returns 202 with the new analysis id (the run continues
+                           in the background).
+- GET ""                   list the current user's runs, newest first (limit 1 to 200).
+- GET "/{analysis_id}"     one run with its status, stage and results.
+- GET "/{analysis_id}/report"  the generated report for that run.
+
+These functions are thin: they pass the request to `AnalysisService`, which does the
+validation, storage and ownership checks. A user can only see their own runs; the owner id
+always comes from the authenticated user, never from the request.
+"""
 
 from __future__ import annotations
 

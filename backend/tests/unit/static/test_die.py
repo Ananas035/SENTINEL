@@ -1,5 +1,18 @@
-"""DIE analyzer tests. Detection is only ever exercised against a real `diec` (skipped when not installed);
-the remaining tests cover parsing/normalization rules and failure handling without any stand-in executable."""
+"""Tests the Detect It Easy (DIE) analyzer: output parsing, normalization and failure handling.
+
+Covered without any stand-in executable:
+  - Normalization: compiler detections become metadata with no risk, a named packer becomes an
+    observed signature match, and a heuristic detection stays inferred with low confidence.
+    Both packing kinds share the "packing" evidence group so they can be capped together.
+  - Unknown detection types are kept, not dropped; duplicate detections collapse.
+  - Output validation: output of the wrong shape raises an error and is never treated as
+    "no detections"; an empty detects list is a valid empty result.
+  - Failure handling: a missing diec is "unavailable" (required), and PDF/Office files are
+    "skipped" with the reason "not applicable to the executable profile".
+Only the last test runs the real `diec`, and it is skipped when the tool is not installed
+(set STATIC_DIEC_PATH). The parser assumes the `diec -j` JSON shape
+and has not yet been checked against real tool output.
+"""
 
 import asyncio
 import json
@@ -13,14 +26,13 @@ from app.engines.static.analyzers.die import (
     DieAnalyzer,
     DieDetection,
     classify_method,
-    find_diec,
     normalize,
     parse_die_json,
 )
-from app.utils.tools import ToolOutputError
+from app.utils.tools import ToolOutputError, configured_file
 
 SAMPLE = Path(__file__).resolve().parents[2] / "fixtures" / "benign_t32.exe"
-REAL_DIEC = find_diec(StaticSettings().diec_path, StaticSettings().external_dir)
+REAL_DIEC = configured_file(StaticSettings().diec_path)
 
 
 def det(type_, name, version="", info="", options=""):
@@ -95,17 +107,17 @@ def test_empty_detects_list_is_a_valid_empty_result():
 
 
 def test_missing_engine_is_unavailable_never_zero_detections(tmp_path):
-    out = run(StaticSettings(diec_path=str(tmp_path / "does-not-exist"), external_dir=tmp_path))
+    out = run(StaticSettings(diec_path=str(tmp_path / "does-not-exist")))
     assert out.record.status == "unavailable" and out.record.required and out.error
 
 
 def test_skipped_for_non_executables_with_reason(tmp_path):
-    out = run(StaticSettings(diec_path=str(tmp_path / "x"), external_dir=tmp_path), file_type="pdf")
+    out = run(StaticSettings(diec_path=str(tmp_path / "x")), file_type="pdf")
     assert out.record.status == "skipped" and out.record.required is False
     assert out.record.reason == "not applicable to the executable profile"
 
 
-# ---- real DIE (runs only where diec is installed: STATIC_DIEC_PATH or backend/external) -----------
+# ---- real DIE (runs only where STATIC_DIEC_PATH points to a real diec) -----------
 
 
 @pytest.mark.skipif(

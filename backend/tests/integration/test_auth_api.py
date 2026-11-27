@@ -1,4 +1,13 @@
-"""Tests registration, login, logout, cookies and session handling."""
+"""Tests the authentication API: register, login, logout, cookies and session handling.
+
+Covered: registration sets an httpOnly, SameSite=Lax cookie and never returns the password
+hash; duplicate emails are rejected regardless of letter case; weak passwords and invalid
+emails are refused; login with a wrong password and with an unknown email give the same answer
+(so accounts cannot be enumerated); logout ends the session; a garbage bearer token is
+rejected; registration can be switched off with AUTH_ALLOW_REGISTRATION; /api/meta and
+/api/health are public.
+Uses the in-memory database (mongomock), not a real MongoDB.
+"""
 
 from tests.conftest import PASSWORD
 

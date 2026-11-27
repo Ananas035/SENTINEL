@@ -1,18 +1,29 @@
-"""Shared plumbing for external command-line tools (DIE, capa, ...): locate, run, version, hash.
+"""Shared plumbing for running external command-line tools such as DIE and capa.
 
-Failures are typed so analyzers can map them to distinct statuses:
-ToolUnavailable -> unavailable, ToolTimeout / ToolOutputError -> failed.
+Provides four things:
+- `configured_file`: check the path a tool setting points to. It returns the path when the file
+  exists, otherwise None. Nothing is searched for: the path comes only from `.env`, and an
+  empty or wrong path means the tool is missing.
+- `run_tool`: run a tool with an argument list (never through a shell, so nothing in a file name
+  can be interpreted as a command), with a time limit. It returns the output text, or raises one
+  of the errors below. The output size is checked after the tool finishes.
+- `tool_version`: ask a tool for its version, or return "unknown".
+- `hash_dir` and `cached_dir_hash`: a fingerprint of a rules or signature folder (sorted file
+  names plus file hashes), recorded in each result so it is clear which rules were used. The
+  cached version computes it once per process.
+
+Failures are typed so analyzers report the correct status: `ToolUnavailable` means the analyzer
+is `unavailable`, while `ToolTimeout` and `ToolOutputError` (non-zero exit, empty, oversized or
+wrongly shaped output) mean it `failed`. A missing or failed tool is never reported as "found
+nothing".
 """
 
 from __future__ import annotations
 
 import hashlib
-import shutil
 import subprocess
 from functools import lru_cache
 from pathlib import Path
-
-MAX_SEARCH_DEPTH = 3
 
 
 class ToolError(Exception):
@@ -31,29 +42,12 @@ class ToolOutputError(ToolError):
     """Non-zero exit, empty output, oversized output, or output of an unrecognised shape."""
 
 
-def find_executable(configured: str, names: tuple[str, ...], external_dir: Path) -> Path | None:
-    """Order: explicit setting, then the external tools folder (a few levels deep), then PATH."""
-    if configured:
-        p = Path(configured)
-        if p.is_file():
-            return p
-        found = shutil.which(configured)
-        return Path(found) if found else None
-    wanted = {n.lower() for n in names}
-    if external_dir.is_dir():
-        base_depth = len(external_dir.parts)
-        for candidate in sorted(external_dir.rglob("*")):
-            if (
-                candidate.is_file()
-                and candidate.name.lower() in wanted
-                and len(candidate.parts) - base_depth <= MAX_SEARCH_DEPTH + 1
-            ):
-                return candidate
-    for name in names:
-        found = shutil.which(name)
-        if found:
-            return Path(found)
-    return None
+def configured_file(path: str) -> Path | None:
+    """The file named by a setting, or None when the setting is empty or the file does not exist."""
+    if not path:
+        return None
+    p = Path(path)
+    return p if p.is_file() else None
 
 
 def run_tool(argv: list[str], timeout: float, max_output_bytes: int, name: str) -> str:
