@@ -1,4 +1,15 @@
-// Landing page after sign-in: start a static or dynamic analysis, recent runs.
+/**
+ * Home page (route /): where the user lands after signing in.
+ *
+ * It greets the user by first name and shows two cards, one for each analysis mode: static
+ * analysis (links to /analyze/static) and dynamic analysis (links to /analyze/dynamic). The page
+ * says plainly that the two modes are independent. Under the cards, the six most recent
+ * analyses are listed with AnalysesTable, with a link to the full history.
+ *
+ * The bullet points on the mode cards are fixed descriptive text written in this file, not
+ * data from the backend, and they must be kept in step with what each mode really does. The
+ * live console for interactive dynamic runs is marked "(planned)".
+ */
 import { Link } from 'react-router-dom';
 import { Activity, ArrowRight, Check, FileSearch } from 'lucide-react';
 import AnalysesTable from '../history/AnalysesTable.jsx';

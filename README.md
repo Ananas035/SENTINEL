@@ -22,9 +22,8 @@ backend/
     api/               routers and dependencies
     jobs/              runner interface, in-process runner, pipeline
     engines/           analysis engines (static today); each engine implements engines/base.py
-      static/          engine.py, scoring.py, analyzers/ (base, pe, die, strings), config/ (scoring policies)
+      static/          engine.py, scoring.py, analyzers/ (base, pe, die, strings, yara_scan, capa), config/ (scoring policies)
     utils/             hashing, filenames, entropy, text
-  scripts/             operational CLIs (check_tools)
   tests/               unit/ and integration/
 ```
 
@@ -48,10 +47,10 @@ npm install && npm run dev     # proxies /api to VITE_DEV_API_TARGET
 
 ## Static engine (Phase 2, PE only so far)
 `backend/app/engines/static/`: models, analyzers (pe, die, common), router, scoring (versioned JSON policy), assembler, engine.
-External tools (DIE, capa, ...) live in `backend/external/` (git-ignored) or are set via `STATIC_DIEC_PATH` / `STATIC_CAPA_PATH`.
+External tools (DIE, capa, YARA rules) are configured by path in `backend/.env` (`STATIC_DIEC_PATH`, `STATIC_CAPA_PATH`, `STATIC_YARA_RULES_DIR`). A missing tool is skipped and listed in the startup log.
 
 ## Status
 - Phase 1 (foundation): done.
-- Phase 2 PE: structure, entropy, imports, strings/IOC, Authenticode, DIE, scorer (placeholder-v0 weights, NOT calibrated) done.
-- Not yet: YARA, capa, ELF, PDF, Office (static); dynamic engine; reporting.
-- Dynamic runs still end as `failed / engine_not_implemented`.
+- Phase 2 PE: structure, entropy, imports, strings/IOC, Authenticode, DIE, YARA, capa, scorer (placeholder-v0 weights, NOT calibrated) done.
+- Not yet: ELF, PDF, Office (static); sample execution and telemetry (dynamic); reporting.
+- Dynamic (Phase 3, first step): a run restores the clean VMware snapshot, starts the Windows VM and copies the sample into it. The sample is not executed yet. Setup: SETUP.md section 3b.

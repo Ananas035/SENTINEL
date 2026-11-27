@@ -1,4 +1,20 @@
-// Evidence graph renderer (nodes and edges) for analysis reports.
+/**
+ * Draws a relationship graph (nodes and arrows) as inline SVG, with zoom buttons.
+ *
+ * Props: nodes ({ id, label, type, state, module }), edges ({ from, to, relationship }) and an
+ * optional emptyMessage.
+ * Layout is computed here, in columns: nodes with no incoming edge go in the first column, and
+ * every other node goes one column to the right of the node that first reaches it (breadth
+ * first). Nodes that cannot be reached from a start node fall back to the first column. Each
+ * column is centered vertically. Edges that point to a missing node are skipped.
+ * Node colour depends on `type` (sample, process, finding, technique, ioc, session, or a
+ * default), and a legend lists the types that are present. Zoom goes from 50% to 200%, and the
+ * graph scrolls inside its box when it is larger.
+ * The graph only displays the nodes and edges it is given; it never invents any, and with no
+ * nodes it says so. Labels are SVG text drawn by React, never HTML, so text coming from a
+ * sample cannot inject markup.
+ * Used by features/report/ReportPanel.jsx.
+ */
 import { useId, useMemo, useState } from 'react';
 import { Maximize2, Network, ZoomIn, ZoomOut } from 'lucide-react';
 import { truncate, titleCase } from '../lib/format.js';

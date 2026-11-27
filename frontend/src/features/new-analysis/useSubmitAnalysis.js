@@ -1,4 +1,15 @@
-// Hook that uploads a sample, tracks progress and navigates to the new analysis.
+/**
+ * Hook that uploads a sample and starts an analysis in the given mode.
+ *
+ * useSubmitAnalysis(mode) ("static" or "dynamic") returns { submit, uploading, progress, error,
+ * clearError }. submit(file, options) sends the file and the mode's options to the backend
+ * through analysesApi.upload, reports upload progress as a percentage, and on success opens the
+ * new analysis page (/analyses/:analysisId). A failed upload sets "error" to the message from
+ * the backend; the hook never reports success on failure.
+ *
+ * Used by StaticNewPage and DynamicNewPage. The browser does not validate the file type or the
+ * options in any binding way: the backend does that and its error is shown to the user.
+ */
 import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { analysesApi } from '../../api/analyses.js';

@@ -1,4 +1,16 @@
-// Authenticated layout: sidebar navigation, API status and user menu.
+/**
+ * Layout shared by every signed-in page: sidebar navigation, API status and user menu.
+ *
+ * Desktop: a fixed 250px sidebar. Mobile: a top bar whose menu button opens the same sidebar
+ * as a slide-in drawer (it closes when a link is chosen). The current page is drawn in the main
+ * area through <Outlet />.
+ * Sidebar content: the Sentinel crest and name, links (Home, Static analysis, Dynamic analysis,
+ * History), an API status line, and the signed-in user's name and email with a sign-out button
+ * (it logs out through the auth context, then goes to /login).
+ * API status: polls GET /api/health every 30 seconds and shows one of four states: online,
+ * API up with database down, unreachable, or checking. It shows what the API reported and
+ * never assumes the backend is fine.
+ */
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { Activity, FileSearch, History, LayoutDashboard, LogOut, Menu, X } from 'lucide-react';

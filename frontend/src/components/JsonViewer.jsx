@@ -1,4 +1,16 @@
-// Collapsible JSON viewer with copy and download.
+/**
+ * Viewer for the raw JSON of a result, with line numbers, a filter, copy and download.
+ *
+ * Props: title, data (any JSON-serializable value) and filename for the download.
+ * Shows the pretty-printed JSON (2-space indent) one line per row. The filter box keeps only
+ * the lines that contain the typed text (case-insensitive) and keeps their original line
+ * numbers. Also shows the line count and size, a Copy button (copies the full JSON) and a
+ * Download button (downloadJson in lib/format.js).
+ * It shows exactly what the backend returned: nothing is edited, hidden or summarized. The
+ * content is drawn as text by React, never as HTML, so a string taken from a sample cannot
+ * inject markup.
+ * Used by the Raw tab of the static and dynamic result pages.
+ */
 import { useMemo, useState } from 'react';
 import { Braces, Copy, Download, Search } from 'lucide-react';
 import { Badge, Card, CardHeader, CopyButton } from './ui.jsx';

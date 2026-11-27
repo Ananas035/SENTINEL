@@ -1,4 +1,16 @@
-// Staged progress display for a queued or running analysis.
+/**
+ * Progress card for an analysis that is still queued or running.
+ *
+ * Shown by AnalysisPage next to SampleMetadata. It receives the analysis object (props:
+ * analysis) and shows the current stage, an elapsed-time clock that ticks every second, a
+ * progress bar, and the full list of stages for the run's mode (from stepsForMode in
+ * lib/format.js) marked done, active or pending. A short hint is shown for the active stage.
+ *
+ * The percentage is only an estimate based on the stage position, and it is capped at 95% so
+ * the bar never claims completion before the backend reports it. This panel does not poll;
+ * fresh data comes from the useAnalysis hook. The stage hints are fixed text. Dynamic runs
+ * also show a note that they use a fixed observation window and can take a few minutes.
+ */
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Clock3, Loader2, Radio, Timer } from 'lucide-react';
 import { Badge, Card, CardHeader, CopyButton, ProgressBar } from '../../../components/ui.jsx';

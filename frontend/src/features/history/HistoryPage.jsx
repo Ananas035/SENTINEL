@@ -1,4 +1,14 @@
-// History page: the signed-in user's analyses.
+/**
+ * History page (route /analyses): every analysis the signed-in user has submitted.
+ *
+ * It loads up to 200 analyses through useAnalysesList and shows them in AnalysesTable. Tabs
+ * filter the list by mode (All, Static, Dynamic) in the browser, and a Refresh button reloads
+ * it. A spinner shows while loading, a load failure shows an error banner, and an empty list
+ * shows a message with a link to start a new static analysis.
+ *
+ * The list only contains the user's own runs, because the backend enforces ownership. This
+ * page only displays what the backend returns.
+ */
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { History, RefreshCw } from 'lucide-react';

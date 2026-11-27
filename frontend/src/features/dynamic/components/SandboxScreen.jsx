@@ -1,4 +1,15 @@
-// Sandbox pane and process timeline; states plainly that no screen was captured.
+/**
+ * Sandbox pane of the dynamic result: a placeholder for the VM screen plus a process timeline.
+ *
+ * Props: result (the dynamic result), selectedId and onSelect (shared with ProcessTree).
+ * There is no screen capture yet. The pane says so plainly ("No screen capture for this run")
+ * and labels the screen "not recorded", because the browser console (Guacamole) is a later
+ * phase and is not installed. Nothing here pretends to be a live desktop.
+ *
+ * The timeline under it is real data: it places a dot for every process creation at the time
+ * it was first seen during the run (from the run's start and end times) and lets you click a
+ * dot to select that process. With no usable times or events it says there is nothing to plot.
+ */
 import { MonitorPlay } from 'lucide-react';
 import { formatDuration } from '../../../lib/format.js';
 import { runSeconds } from '../dynamicMeta.js';

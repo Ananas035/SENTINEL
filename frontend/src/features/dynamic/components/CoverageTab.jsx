@@ -1,4 +1,14 @@
-// Dynamic result tab showing telemetry sources, gaps and limitations.
+/**
+ * Coverage tab of the dynamic result: what the run could and could not observe.
+ *
+ * Prop: coverage, an object from the backend. It shows the coverage profile version, whether
+ * the required coverage gate passed, and three lists: sources (telemetry that was collected),
+ * gaps (telemetry that was missing) and limitations. An empty list reads "None reported".
+ *
+ * This tab exists so a verdict of "no threats detected" is never read without knowing what was
+ * actually watched. If the backend does not say the gate passed, the tab shows "NOT passed".
+ * A missing profile version is shown as "unknown". Nothing is invented or filled in.
+ */
 import { Radar } from 'lucide-react';
 import { Badge, Card, CardHeader } from '../../../components/ui.jsx';
 

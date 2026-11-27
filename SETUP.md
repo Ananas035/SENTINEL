@@ -5,12 +5,13 @@ Tested layout: Windows 10/11 host (VMware later), but nothing here is Windows-on
 ## 1. Prerequisites
 | Need | Version | Notes |
 |---|---|---|
-| Python | 3.11–3.13 (tested on 3.13) | `python --version`. Avoid newer releases until `pip install -r backend/requirements.txt` is confirmed to work on them: compiled packages such as `yara-python` and `bcrypt` may not have wheels yet. On Windows: `py -3.13 -m venv .venv` |
+| Python | 3.11–3.13 (tested on 3.13) | `python --version`. Do not use 3.14+ yet: `yara-python` (required for PE) has prebuilt wheels only up to 3.13 (checked on PyPI, Nov 2026), so on newer Python pip tries to compile it and fails without C build tools. Re-check when a newer `yara-python` is released. On Windows: `py -3.13 -m venv .venv` |
 | Node.js | 20+ | for the frontend |
 | MongoDB | 6+ | local `mongod` on the default port, or a connection string |
 | Detect It Easy CLI (`diec`) | any recent | **required for PE/ELF coverage**, not installed by pip |
-| capa (CLI) | 7+ (tested with 10.0.0) | optional; reports `unavailable` if missing |
+| capa (CLI) | 7+ (tested with 10.0.0) | optional; if missing, its analyzer is skipped and shown as `unavailable` |
 | YARA rules | any `.yar`/`.yara` set | **required for PE**; the `yara-python` library comes from `backend/requirements.txt` |
+| VMware Workstation Pro + a Windows VM | any recent | only for dynamic analysis, see section 3b |
 
 ## 2. Backend
 ```
@@ -30,41 +31,63 @@ Run:
 ```
 uvicorn app.main:app --reload
 ```
-or
-```
-uvicorn app.main:create_app --factory --reload
-```
-
 API docs: http://127.0.0.1:8000/api/docs · health: `/api/health`.
 
 ## 3. External tools (DIE, capa, YARA rules)
-Large tools and rule sets are **not** in the zip or git. Put them in `backend/external/` (auto-detected) or point to them in `backend/.env`:
+Large tools and rule sets are not in the zip or git. Install them anywhere you like, then put their paths in `backend/.env`.
+Nothing is searched for: a path that is empty or wrong simply means that tool is missing.
 ```
-backend/external/
-  die/diec.exe            (+ die/db/...)
-  capa/capa.exe           (+ capa/rules/...  optional, passed to capa with -r)
-  YARA/rules/*.yar        (searched recursively)
+STATIC_DIEC_PATH=D:/tools/die/diec.exe          # required for a benign PE verdict
+STATIC_DIE_DB_DIR=D:/tools/die/db               # optional: only its hash is recorded in results
+STATIC_YARA_RULES_DIR=D:/tools/YARA/rules       # required for a benign PE verdict (.yar/.yara, searched recursively)
+STATIC_CAPA_PATH=D:/tools/capa/capa.exe         # optional
+STATIC_CAPA_RULES_DIR=D:/tools/capa/rules       # optional, passed to capa with -r
+STATIC_CAPA_SIGNATURES_DIR=                     # optional, passed with -s (needed by the pip capa, bundled in capa.exe)
 ```
-Explicit settings (these win over auto-detection):
-```
-STATIC_EXTERNAL_DIR=D:/tools                 # a different folder to search (relative paths resolve from backend/)
-STATIC_DIEC_PATH=D:/tools/die/diec.exe
-STATIC_DIE_DB_DIR=D:/tools/die/db            # optional; hashed into result provenance
-STATIC_CAPA_PATH=D:/tools/capa/capa.exe
-STATIC_CAPA_RULES_DIR=D:/tools/capa/rules    # optional (-r); empty = <external>/capa/rules if present, else capa's default
-STATIC_CAPA_SIGNATURES_DIR=                  # optional (-s): needed for the pip-installed capa, bundled in the standalone exe
-STATIC_YARA_RULES_DIR=D:/tools/YARA/rules    # empty = <external>/YARA/rules
-```
-Executables are looked up in this order: explicit path, then `STATIC_EXTERNAL_DIR`, then `PATH`.
+Relative paths are resolved from `backend/`.
 
-**Check what Sentinel can see** (read-only, scans nothing), from `backend/`:
+**The platform runs without any of them.** A missing tool is skipped: its analyzer shows as `unavailable` in the
+result with the reason, and the analysis still finishes with everything else.
+
+**Tool check at startup.** When the backend starts, it prints one line per analyzer in the terminal, for example:
 ```
-python -m scripts.check_tools
+WARNING app.engines.registry static analysis tool check
+  [OK]      pe_structure     required for pe       ready
+  [MISSING] die              required for elf, pe  STATIC_DIEC_PATH is not set
+  [MISSING] capa             optional              STATIC_CAPA_PATH is not set
+  A PE cannot get a benign verdict until the required tools above are configured in .env.
 ```
-It ends with `READY` or `NOT READY` for a benign-capable PE verdict. A PE can only be judged `benign_leaning` when
-the required analyzers (structure, DIE, YARA) all completed. If DIE or YARA is missing, analyses still run and show
-that analyzer as `unavailable`, coverage becomes `partial`, and the verdict becomes `insufficient_evidence` instead of benign.
-That is intentional; nothing is faked.
+`[OK]` means it can run, `[MISSING]` says which setting to fix. Restart the backend after changing `.env`.
+
+**Why a PE is not called benign without DIE and YARA:** a clean result from a scan that did not run would be false.
+Without them coverage is `partial` and the verdict becomes `insufficient_evidence` (suspicious or malicious-leaning
+verdicts from the remaining evidence are still shown). That is intentional; nothing is faked.
+
+## 3b. Dynamic analysis VM (VMware)
+Today a dynamic run does exactly this: **restore the clean snapshot, start the Windows VM, copy the sample into it**.
+The sample is not executed and nothing is observed yet (that comes with Sysmon/telemetry), so the result is always
+`inconclusive` and says so.
+
+One-time VM preparation, by hand:
+1. Create the Windows VM in VMware Workstation and install **VMware Tools** in it.
+2. Set its network adapter to **Host-only** (or a custom isolated VMnet). Do not use NAT or bridged: the engine refuses those.
+3. Create a low-privilege local account in the guest (this is `VMWARE_GUEST_USER`) and log in with it once, so its profile and
+   Desktop folder exist. The sample is copied to that user's Desktop (`C:\Users\<user>\Desktop`). Nothing else to create;
+   set `VMWARE_GUEST_SAMPLE_DIR` only if you want a different folder (it must already exist).
+4. Power the VM **off** and take a snapshot of it in that clean state. Its name is `VMWARE_WIN_SNAPSHOT`.
+   Take the snapshot with the VM off: a snapshot taken while it is on restores as a running VM with its network
+   already up, before the network check can stop it.
+5. Put the five required values in `backend/.env` (see `.env.example`) and restart the backend. The terminal prints
+   a second check table (`dynamic analysis requirements check`) with `[OK]`/`[MISSING]` for each.
+
+What each run does: restore the snapshot, check the adapter type in the `.vmx`, start the VM (unless the restored snapshot is
+already running), wait for VMware Tools, copy the sample to the guest user's Desktop as `sentinel_<random>` (random name,
+no extension, so it shows as a plain file). Only one dynamic run uses the VM at a time. The VM is **left running with the sample in it** so you can look
+at it; the next run restores the clean snapshot first.
+
+Know the limits: the guest password is passed to `vmrun` as a command-line argument (visible to other local users in the process list,
+so use a dedicated throwaway guest account); the network check reads only the adapter type and does not prove isolation;
+the copy is not hash-checked inside the guest. This was tested against a stand-in for `vmrun`, not real VMware.
 
 ## 4. Frontend
 ```
@@ -95,5 +118,8 @@ Detect It Easy run automatically when `diec` is found (see section 3) and are sk
 | `yara: partial (N rule file(s) failed to compile)` | some community rules need modules your YARA build lacks; those files are skipped, the rest ran |
 | `die: failed (... not valid JSON / shape not recognised)` | your DIE build's `-j` output differs; send a sample output so the parser can be fixed |
 | `authenticode: unavailable` on Linux | `oscrypto`/OpenSSL 3 bug, see the note in `backend/requirements.txt` |
-| Runs end as `engine_not_implemented` | dynamic mode: the dynamic engine is Phase 3 |
+| Dynamic run fails with `dynamic_not_configured` | one of the `VMWARE_` settings is empty or wrong; the message names it |
+| Dynamic run fails with `network_not_isolated` | the VM's adapter is NAT/bridged; change it to Host-only, then retake the clean snapshot |
+| Dynamic run fails at `wait_for_vmware_tools` | VMware Tools is not installed or not running in the snapshot, or the guest needs longer: raise `VMWARE_TOOLS_TIMEOUT_SECONDS` |
+| Dynamic run fails at `copy_sample_to_guest` | wrong guest user/password, the guest user never logged in (no Desktop folder yet), or `VMWARE_GUEST_SAMPLE_DIR` does not exist in the guest |
 | Upload rejected as unsupported | only types listed in `STORAGE_ALLOWED_FILE_TYPES` (currently `pe`) are accepted |

@@ -1,4 +1,13 @@
-// Sentinel crest: an animated radar sweep inside a shield (SVG + CSS).
+/**
+ * The Sentinel logo: a shield with an animated radar sweep inside it.
+ *
+ * Purely decorative branding, drawn as inline SVG. Props: size (width in pixels, default 120),
+ * animated (default true; false gives a still image) and className. The sweep, the outgoing
+ * ping and the green contact dots use CSS animation classes defined in the Tailwind config and
+ * styles/index.css, which also handle prefers-reduced-motion. Gradient and clip IDs are made
+ * unique with useId, so several crests can be on one page. Used by AuthPage. It has no data and
+ * no logic, and it says nothing about any analysis.
+ */
 import { useId } from 'react';
 
 /**

@@ -1,4 +1,18 @@
-// Single-analysis page: loading, progress, failure and result states.
+/**
+ * Page for one analysis (route /analyses/:analysisId): shows whichever state the run is in.
+ *
+ * It loads the analysis through the useAnalysis hook, which keeps polling while the run is
+ * queued or running, and renders exactly one of these:
+ *   - an error banner (a 404 is reported as "Analysis not found", anything else as a load error)
+ *   - a spinner while the first response is pending
+ *   - ProgressPanel plus SampleMetadata while the run is queued or running
+ *   - FailedPanel plus SampleMetadata when the run failed
+ *   - AnalysisResultView once the run finished
+ *
+ * FailedPanel shows the stage where the run stopped and the backend's error code and message
+ * as plain text. It always says that a failed run has no verdict and is never reported as clean.
+ * This page decides nothing about the sample; it only displays what the backend returned.
+ */
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, XOctagon } from 'lucide-react';
 import { useAnalysis } from './useAnalysis.js';

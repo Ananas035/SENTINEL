@@ -1,4 +1,15 @@
-// Dynamic result tab for network activity; states plainly when no capture exists.
+/**
+ * Network tab of the dynamic result: connections seen during the run.
+ *
+ * Prop: network, the network-analysis object from the backend. If it is missing, or its status
+ * is "not_collected" or "unavailable", the tab says no packet capture was analysed and that the
+ * absence of network findings means nothing. Otherwise it shows the reported status and a table
+ * of connections (process, protocol, destination address and port). A capture that was analysed
+ * with no connections says exactly that.
+ *
+ * Destination values come from the sample's behaviour and are untrusted, so they are shown as
+ * text only.
+ */
 import { Network } from 'lucide-react';
 import { Card, CardHeader, EmptyState } from '../../../components/ui.jsx';
 

@@ -1,4 +1,19 @@
-// Renders the generated analysis report.
+/**
+ * Report tab: shows a generated analysis report exactly as the backend returns it.
+ *
+ * Takes the report object (prop: report). When it is missing, an empty-state card explains that
+ * no report is available. Otherwise it renders, in order: the narrative, a coverage statement and
+ * reference details, an evidence graph (GraphView), recommendations with their priority, the
+ * claims made in the narrative, and uncertainty notes. A footer shows the recommendation policy
+ * version, the generation time and the report id.
+ *
+ * Rules: the report is evidence-based and written by the backend. The UI only displays it, adds
+ * no claims of its own, and shows uncertainty notes and coverage limits openly. Report text is
+ * rendered as plain text, never as HTML.
+ *
+ * Known limit: the reporting engine (Phase 4) is not built yet, so for now analyses return no
+ * report and the parent pages show "No report".
+ */
 import {
   AlertTriangle,
   CheckCircle2,

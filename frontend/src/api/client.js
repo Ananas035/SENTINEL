@@ -1,4 +1,19 @@
-// Thin fetch wrapper shared by every API module. Session lives in an httpOnly cookie.
+/**
+ * Shared HTTP client that every file in src/api/ builds on.
+ *
+ * Exports: API_BASE, request(path, options), ApiError and errorFromPayload.
+ *  - API_BASE: empty by default (same origin, via the dev proxy or a reverse proxy). Set
+ *    VITE_API_BASE_URL to call a backend on another origin; trailing slashes are removed.
+ *  - request(): a fetch wrapper that always sends credentials, so the login session (an
+ *    httpOnly cookie set by the backend) travels with every call. JavaScript never sees or
+ *    stores the session token. A `json` option sends a JSON body. The reply is parsed as JSON
+ *    (or kept as text if it is not JSON), and any non-2xx reply throws an ApiError.
+ *  - ApiError: carries status, code and detail. The code comes from the backend error contract
+ *    {"error": code, "detail": text}. The message is the backend's detail if there is one,
+ *    otherwise a friendly text from ERROR_TEXT, otherwise "Request failed (HTTP n)".
+ * A network failure becomes an ApiError with code `network_error`. An aborted request is
+ * re-thrown unchanged, so callers can tell cancellation from failure.
+ */
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 const ERROR_TEXT = {

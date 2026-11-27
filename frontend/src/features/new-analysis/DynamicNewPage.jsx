@@ -1,4 +1,21 @@
-// New dynamic analysis page: file upload and dynamic-only settings.
+/**
+ * Page to start a dynamic analysis (route /analyze/dynamic): upload a sample and choose how it
+ * will be run inside the isolated Windows VM.
+ *
+ * It fills the shared NewAnalysisLayout with the dynamic-only settings: the execution profile
+ * (automatic launch or interactive/manual), the observation window in seconds (a slider whose
+ * limits and default come from /api/meta through useMeta, falling back to 30 to 600 seconds),
+ * and whether to generate a report. Submitting goes through useSubmitAnalysis('dynamic').
+ *
+ * Profiles are enabled only if the server lists them in /api/meta. The interactive profile
+ * needs the browser console (Guacamole), which is not installed yet, so it shows as
+ * unavailable. If no profile is enabled, submitting is blocked with a message. The side panel
+ * states that the sample really executes in the VM, that only one dynamic run can use the
+ * sandbox at a time, and that the verdict has no numeric score.
+ *
+ * Limit: the dynamic engine is not implemented on the backend yet, so a run started here is
+ * expected to fail with an honest error rather than produce a result.
+ */
 import { useEffect, useState } from 'react';
 import { Activity, AlertTriangle, Monitor, Timer } from 'lucide-react';
 import NewAnalysisLayout from './components/NewAnalysisLayout.jsx';

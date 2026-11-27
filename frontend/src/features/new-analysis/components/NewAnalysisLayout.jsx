@@ -1,4 +1,18 @@
-// Shared layout for the new-analysis pages (upload area, settings, submit).
+/**
+ * Shared page frame for starting an analysis, used by StaticNewPage and DynamicNewPage.
+ *
+ * Props: icon, title and subtitle (page heading), file and onFile (the chosen sample),
+ * settings (mode-specific controls, shown in step 2), side (the info column on the right),
+ * submit (called by the Start button), uploading and progress (upload state), error and
+ * onDismissError (an upload error), submitLabel, and extraBlockers (messages that block
+ * submitting, for example "no profile enabled").
+ *
+ * It reads the server's limits from /api/meta through useMeta (maximum upload size and accepted
+ * file types) and shows them next to the dropzone. The Start button stays disabled until a file
+ * is chosen, and while the file is over the size limit, an upload is running or any blocker
+ * exists. The page says that the server decides the real file type from its bytes, not its
+ * name. This layout holds no analysis logic and sends nothing itself.
+ */
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Card, CardHeader, ErrorBanner, ProgressBar, Spinner } from '../../../components/ui.jsx';

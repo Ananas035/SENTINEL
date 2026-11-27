@@ -1,4 +1,16 @@
-// Centered sign-in / create-account page with the animated radar-shield crest.
+/**
+ * Sign-in and create-account page, centered, with the animated radar-shield crest.
+ *
+ * One component with two tabs ("Sign in" and "Create account"). Prop initialTab picks the
+ * starting tab. It uses AuthProvider (login, register) and reads /api/meta through metaApi to
+ * learn whether sign-up is allowed and what minimum password length to display (it assumes 10
+ * if /api/meta cannot be read). The sign-up tab is disabled when the server turns sign-up off.
+ *
+ * After a successful sign-in, or if the user is already signed in, it redirects to the page
+ * the user originally asked for, or to "/". Server error messages are shown as text. This page
+ * only collects credentials and sends them; the password rules and the session itself are
+ * enforced by the backend, and the page never stores the password or a token.
+ */
 import { useEffect, useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';

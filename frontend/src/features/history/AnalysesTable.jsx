@@ -1,4 +1,14 @@
-// Table of past analyses with mode, status and verdict.
+/**
+ * Table of analysis runs, one row per run.
+ *
+ * Prop: items, a list of analysis summaries from the backend. Columns: sample (file name and a
+ * shortened sample ID, linking to /analyses/:analysisId), mode (static or dynamic), status
+ * (badge from STATUS_META), size and how long ago it was submitted. It does not show a verdict;
+ * the verdict is on the analysis page itself.
+ *
+ * Used by HistoryPage and by HomePage (recent runs). File names are untrusted input, so they
+ * are shown as truncated plain text. An unknown status is displayed as "queued" by default.
+ */
 import { Link } from 'react-router-dom';
 import { Activity, FileSearch } from 'lucide-react';
 import { Badge } from '../../components/ui.jsx';

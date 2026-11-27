@@ -1,4 +1,13 @@
-// Dynamic result tab listing collected artifacts, grouped by kind.
+/**
+ * Artifacts tab of the dynamic result: things the run produced, grouped by kind.
+ *
+ * Prop: artifacts, an object from the backend where each key is a kind (for example dropped
+ * files or registry changes) and each value is a list of items. Empty groups are skipped. If
+ * nothing was recorded, an explicit "No artifacts recorded" message is shown.
+ *
+ * Every item is untrusted data from the sandbox, so it is shown as plain text (strings as they
+ * are, objects as JSON) and never as HTML.
+ */
 import { Files } from 'lucide-react';
 import { Card, CardHeader, EmptyState } from '../../../components/ui.jsx';
 

@@ -1,4 +1,15 @@
-// Sample facts panel: file name, type, size, hashes and timestamps.
+/**
+ * Card with the facts about the analyzed sample (default export: MetadataPanel).
+ *
+ * Shown by AnalysisPage while a run is in progress or after it failed. Props: analysis, the
+ * object returned by the backend. It lists the file name, status, mode, analysis ID, size,
+ * file type, upload/start/completion times, sample ID and the MD5, SHA1 and SHA256 hashes,
+ * each with a copy button.
+ *
+ * All values come from the backend. The file name is user-supplied and untrusted, so it is
+ * rendered as text only. If the backend sends no file name or file type, the card falls back
+ * to the placeholders "sample.bin" and "PE", so treat those two as display defaults, not facts.
+ */
 import { CalendarClock, FileCode2, Fingerprint, HardDrive } from 'lucide-react';
 import {
   Badge,

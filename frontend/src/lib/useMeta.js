@@ -1,4 +1,13 @@
-// Hook that loads server capabilities and limits once.
+/**
+ * React hook that loads the server's capabilities and limits (GET /api/meta) once.
+ *
+ * Returns { meta, error }. meta stays null until the request succeeds. The first successful
+ * answer is cached at module level, so every component that calls useMeta() shares it and the
+ * request is not repeated. A failed request is not cached: error holds its message, and the
+ * request is tried again the next time the hook is mounted.
+ * It lets forms follow the server's limits (accepted file types, upload size, dynamic bounds)
+ * instead of hardcoding them. The server still enforces every limit itself.
+ */
 import { useEffect, useState } from 'react';
 import { metaApi } from '../api/meta.js';
 

@@ -1,4 +1,21 @@
-// Shared UI primitives: cards, badges, tabs, buttons, banners, empty states, spinners.
+/**
+ * Shared presentational building blocks used across the app. No data fetching, no business logic.
+ *
+ * Exports:
+ *  - Card and CardHeader: a panel, and its header with title, subtitle, icon and action buttons.
+ *  - Badge: a small coloured label. Stat: a label and value tile. InfoRow: a label and value line.
+ *  - EmptyState and EmptyHint: messages for "nothing here yet".
+ *  - ErrorBanner: a dismissible error box; it renders nothing when there is no message.
+ *  - Spinner, and ProgressBar (the value is clamped to 0 to 100).
+ *  - ScoreGauge: a circular 0 to 100 gauge. With no score it shows a dash and no arc, instead of
+ *    pretending the score is 0.
+ *  - Tabs: a tab bar with optional icon, count and disabled state.
+ *  - CopyButton: copies text (copyText in lib/format.js) and briefly shows "Copied".
+ * Colours come from the TONE table in lib/format.js (danger, warn, safe, info, violet, muted),
+ * so the same meaning always looks the same. Text passed in is drawn as text, never as HTML.
+ * The gauge colour bands (40 and 70) are visual only. They are not the backend's verdict
+ * thresholds; the verdict always comes from the backend.
+ */
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Loader2, X } from 'lucide-react';
 import { copyText, TONE } from '../lib/format.js';

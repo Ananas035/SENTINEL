@@ -1,4 +1,18 @@
-// New static analysis page: file upload and static-only settings.
+/**
+ * Page to start a static analysis (route /analyze/static): upload a sample to be inspected
+ * without running it.
+ *
+ * It fills the shared NewAnalysisLayout with the static-only settings: a note that the required
+ * analyzers are always on (a missing one lowers coverage instead of producing a clean result)
+ * and a toggle to generate a report. Submitting goes through useSubmitAnalysis('static').
+ * The side panel describes what runs and what the result looks like: a Static Threat Score from
+ * 0 to 100 and a verdict tier (benign-leaning, suspicious, malicious-leaning or insufficient
+ * evidence), with a reminder that static findings show what a file can do, not what it did.
+ *
+ * Limit: the "What runs" list is fixed text written in this file. It lists five items and does
+ * not yet mention the YARA, capa, Authenticode and string/IOC analyzers that the backend also
+ * runs, so it should be updated when the analyzer set changes.
+ */
 import { useState } from 'react';
 import { CheckCircle2, FileSearch, ShieldCheck } from 'lucide-react';
 import NewAnalysisLayout from './components/NewAnalysisLayout.jsx';

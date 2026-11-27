@@ -1,4 +1,13 @@
-// Accessible on/off switch control.
+/**
+ * Accessible on/off switch for the analysis settings forms.
+ *
+ * Props: checked, onChange(newBoolean), label, hint (optional help text under the label) and
+ * disabled.
+ * It is built on a real, visually hidden checkbox, so it works with the keyboard and screen
+ * readers and shows a focus ring. The whole row is a <label>, so clicking the text toggles it
+ * too. It keeps no state of its own: the parent owns the value.
+ * Used by the static and dynamic new-analysis pages (features/new-analysis/).
+ */
 export default function Toggle({ checked, onChange, label, hint, disabled = false }) {
   return (
     <label className={`flex items-start justify-between gap-4 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>

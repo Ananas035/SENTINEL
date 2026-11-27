@@ -1,4 +1,21 @@
-// Formatting helpers and verdict/status presentation maps.
+/**
+ * Display helpers and presentation tables shared by the UI. Pure functions, no network calls.
+ *
+ * Formatters: formatBytes, formatDateTime, relativeTime, formatDuration, truncate,
+ * truncateMiddle and titleCase. Missing or invalid input gives a dash (or empty text), never
+ * "NaN".
+ * Tables: MODE_META (static and dynamic labels), VERDICT_META with verdictMeta (label, colour
+ * tone and a short note for each verdict the backend can return, plus a neutral fallback for
+ * an unknown one), STATUS_META (run status), STAGE_LABELS with stageLabel (pipeline stage
+ * names), TONE (Tailwind classes for each colour tone) and stepsForMode (the ordered stages
+ * of a run in each mode).
+ * Helpers: resolveVerdict (reads the static or dynamic verdict out of an analysis),
+ * severityTone, severityLabel, threatScoreTone and entropyTone (colour choice only),
+ * sourcesFromCoverage, downloadJson and copyText (clipboard, with a fallback).
+ * Rule: no detection logic lives here. Verdicts and scores come from the backend, and these
+ * functions only choose labels and colours. The score and entropy colour bands in this file
+ * are cosmetic and are not the backend's scoring thresholds.
+ */
 export function formatBytes(bytes) {
   const value = Number(bytes);
   if (!Number.isFinite(value) || value < 0) return '—';

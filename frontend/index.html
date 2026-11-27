@@ -1,5 +1,16 @@
 <!doctype html>
-<!-- HTML shell for the React single-page app. -->
+<!--
+  HTML shell for the Sentinel single-page app (React + Vite).
+
+  What it does: gives the browser one empty <div id="root"> and loads /src/main.jsx, which
+  mounts the React app. Every real screen is drawn by React, not by this file.
+  What it sets: dark colour scheme (class="dark" on <html>), mobile viewport, theme colour,
+  page title and description.
+  Fonts: Inter and JetBrains Mono are loaded from Google Fonts, so the browser contacts
+  fonts.googleapis.com and fonts.gstatic.com. Self-host the fonts if the console must not
+  talk to any third party.
+  Contains no secrets and no API settings; those live in vite.config.js and the .env files.
+-->
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />

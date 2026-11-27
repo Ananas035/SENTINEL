@@ -1,4 +1,24 @@
-// Searchable, filterable list of findings with evidence and MITRE references.
+/**
+ * Findings list: shows the normalized findings from an analysis, with search and filters.
+ *
+ * Props: staticResult and/or dynamicResult (the backend result objects whose "findings" lists
+ * are shown), compact (a plain list with no header, search or filter) and limit (the maximum
+ * number of cards in compact mode). Findings from the two sources can be listed together, but
+ * every card is labelled "static" or "dynamic" and there is a source filter. No scores or
+ * verdicts are combined here.
+ *
+ * Findings are sorted most severe first (then newest first). Each card shows the module and
+ * category, severity, confidence, the description, up to six evidence items ("+N more" for the
+ * rest), the MITRE technique, the verdict effect, the attribution and whether the finding was
+ * observed or inferred. The search box matches descriptions, modules, categories, MITRE IDs
+ * and evidence text.
+ *
+ * Honesty rules: when the result says a required analyzer did not complete (static
+ * required_analyzers_complete is false, or dynamic required_gate_passed is false), a coverage
+ * warning is shown and an empty list is explained as not proof of safety. Severity and
+ * confidence come from the backend. All finding text and evidence is untrusted and shown as
+ * plain text, never as HTML.
+ */
 import { useMemo, useState } from 'react';
 import {
   Binary,

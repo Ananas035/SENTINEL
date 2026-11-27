@@ -1,4 +1,24 @@
-// Static result details: coverage, scoring, PE structure, imports, DIE output and analyzer ledger.
+/**
+ * Details tab of the static result page: the facts behind the verdict, as a set of cards.
+ *
+ * Takes the backend's StaticResult (prop: result) and shows, in order: coverage (status, whether
+ * the required analyzers finished, and the gaps), the score breakdown (counted vs capped points
+ * per group, thresholds from the policy), the PE structure (header facts and a sections table
+ * with entropy), imports (per DLL and the suspicious ones), the Detect It Easy output, and the
+ * analyzer ledger listing every analyzer with its status, whether it was required and the
+ * reason when it did not succeed.
+ *
+ * Data comes from result.raw.<analyzer> and result.analyzers, result.coverage, result.scoring and
+ * result.tool_versions. peParser() rebuilds the PE view from raw.pe_structure and
+ * raw.import_analysis.
+ *
+ * Rules: nothing is computed or guessed here. An analyzer that is missing, failed or partial is
+ * shown with its real status and reason, and a card with no data says so. All text from the
+ * sample (section names, DLL names) is rendered as plain text, never as HTML.
+ *
+ * Known limit: YARA and capa results appear through the Findings tab and the analyzer ledger;
+ * they have no dedicated card yet.
+ */
 import {
   Binary,
   Braces,

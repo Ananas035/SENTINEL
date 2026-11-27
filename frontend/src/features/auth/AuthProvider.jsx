@@ -1,4 +1,15 @@
-// Auth context: current user, login, register and logout.
+/**
+ * React context that holds the signed-in user for the whole app.
+ *
+ * Exports AuthProvider (wrap the app in it) and useAuth() (read it anywhere inside). useAuth
+ * returns { user, loading, login, register, logout }. On start the provider asks the backend
+ * who the current user is (authApi.me); "loading" stays true until that answer arrives, and
+ * "user" is null when nobody is signed in.
+ *
+ * The session lives in an httpOnly cookie set by the backend, so this code never sees or
+ * stores a token. logout always clears the local user, even if the request to the server
+ * fails. useAuth throws a clear error if it is used outside AuthProvider.
+ */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { authApi } from '../../api/auth.js';
 

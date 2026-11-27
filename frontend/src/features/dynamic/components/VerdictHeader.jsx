@@ -1,4 +1,16 @@
-// Dynamic verdict banner with run facts, hashes and verdict reasons.
+/**
+ * Verdict banner at the top of the dynamic result page.
+ *
+ * Prop: analysis (with its dynamic_result). It shows the dynamic verdict headline in a colour
+ * tone (from dynamicMeta.js), the file name, whether the VM was cleaned up ("clean" is green,
+ * any other value is red) and the processing status. Chips show the guest OS, execution
+ * profile, run length and stop reason. Below are the backend's verdict reasons, the SHA-256
+ * with a copy button and the analysis ID.
+ *
+ * The verdict is the backend's. An unrecognised verdict value is shown as "Inconclusive" rather
+ * than guessed, and missing fields show "unknown" or a dash. There is no numeric score and no
+ * static verdict here: dynamic and static results are independent.
+ */
 import { Activity, Clock, Cpu, MonitorCog, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
 import { Badge, CopyButton } from '../../../components/ui.jsx';
 import { formatDuration, titleCase, TONE, truncateMiddle } from '../../../lib/format.js';

@@ -1,6 +1,6 @@
 # Sentinel — Implementation Status
 
-_Last updated: 2026-11-20_
+_Last updated: 2026-11-27_
 
 Legend: ✅ done and tested · 🟡 done but with a stated limitation · ⬜ not started
 
@@ -14,7 +14,7 @@ Legend: ✅ done and tested · 🟡 done but with a stated limitation · ⬜ not
 | Analysis IDs, per-run records, two independent modes (static, dynamic), owner isolation | ✅ |
 | In-process job runner behind an interface, startup recovery of stuck runs | ✅ |
 | React frontend: sign-in/sign-up (radar-in-shield), per-mode pages and settings, history, result pages | ✅ |
-| Dynamic result UI (ANY.RUN-style layout) | 🟡 built, but never exercised with a real dynamic result (no dynamic engine yet); the sandbox pane states that no console/screenshots exist until Guacamole |
+| Dynamic result UI (ANY.RUN-style layout) | 🟡 built against the planned shape; only the sparse result from the VM-preparation step exists so far; the sandbox pane states that no console/screenshots exist until Guacamole |
 
 ## Phase 2 — Static engine
 ### Implemented: PE pipeline 🟡
@@ -31,7 +31,7 @@ Legend: ✅ done and tested · 🟡 done but with a stated limitation · ⬜ not
 | Detect It Easy (`diec` CLI): metadata / signature / heuristic normalised separately, provenance recorded | 🟡 normalization and failure handling tested; **never run against the real tool yet**; the parser assumes the `-j` JSON shape (real-DIE tests run automatically once `diec` is found) |
 | Scoring: one pure scorer, versioned JSON policy, polarity, confidence, overlap caps, evidence-sufficiency rules | 🟡 weights/thresholds are `placeholder-v0`, **not calibrated** |
 | Engine wiring, result stored in `static_results`, result page + details view | ✅ |
-| Tool-path configuration + `python -m scripts.check_tools` | ✅ |
+| Tool paths set only in `.env`; a missing tool is skipped (`unavailable`); startup log lists every analyzer as OK / MISSING | ✅ |
 
 ### Rules the engine enforces (by tests)
 - No DIE (missing/failed/partial) ⇒ coverage partial, score provisional, and **never** `benign_leaning`.
@@ -42,8 +42,19 @@ Legend: ✅ done and tested · 🟡 done but with a stated limitation · ⬜ not
 ### Not implemented yet ⬜
 ELF · PDF · Office · `static-fast`/`static-heavy` queues · VirusTotal (opt-in) · calibrated weights · evaluation against a labelled dataset.
 
-## Phase 3 — Dynamic engine ⬜
-VMware controller, Sysmon/EVTX export and parsing, process tree, verdict policy, coverage gate. Replaces the prototype's `dynamic.service.js` (which has a `sampleGuestPath` ReferenceError). Until then dynamic runs fail visibly with `engine_not_implemented`.
+## Phase 3 — Dynamic engine
+### Implemented: VM preparation only 🟡
+| Component | State |
+|---|---|
+| `vmrun` controller: restore clean snapshot, start VM (skipped if already running), wait for VMware Tools, copy sample into the guest | 🟡 tested against a **stand-in for `vmrun`**, never against real VMware |
+| Network check: refuses NAT/bridged adapters (and VMnet0/VMnet8) read from the `.vmx`; powers the VM off when refused | 🟡 reads the adapter type only; does not prove isolation |
+| One dynamic run at a time (lock); every run starts by restoring the snapshot | ✅ tested (the test fails if the lock is removed) |
+| Settings only from `.env` (`VMWARE_*`); startup `[OK]/[MISSING]` table for the VM; incomplete settings fail the run with `dynamic_not_configured` | ✅ |
+| Stored result `dynamic-0.1`: steps with times, environment, coverage gaps, verdict always `inconclusive`, `cleanup_status: not_cleaned` | ✅ the result page tolerates this sparse shape by reading (not yet viewed in a browser) |
+| Errors and results contain no guest password and no host path | ✅ tested |
+
+### Not implemented yet ⬜
+Executing the sample, Sysmon/EVTX export and parsing, process tree, REMnux/PCAP/Suricata, verdict policy, coverage gate, stopping/cleaning the VM after a run, hash check of the copy inside the guest. Replaces the prototype's `dynamic.service.js` (which has a `sampleGuestPath` ReferenceError).
 
 ## Phase 4 — Reporting ⬜
 Report generation (local Ollama LLM narrates only; detection stays deterministic, no ML).
@@ -52,13 +63,16 @@ Report generation (local Ollama LLM narrates only; detection stays deterministic
 Celery/Redis queues, WebSocket live telemetry, Guacamole console.
 
 ## Next steps (proposed order)
-1. **Verify on your machine:** run `python -m scripts.check_tools`, analyze a real exe, and send a sample `diec -j` output (normal + packed) so the DIE parser can be locked to the real format.
+1. **Verify on your machine:** start the backend and read the tool check in the terminal, analyze a real exe, and send a sample `diec -j` output (normal + packed) so the DIE parser can be locked to the real format.
 2. ELF → PDF → Office analyzer groups, enabling each type in `STORAGE_ALLOWED_FILE_TYPES` as it lands.
-3. Phase 3 dynamic engine.
+3. Run one dynamic analysis on your machine against the real VM (SETUP.md section 3b) and send me the terminal output, so the `vmrun` calls can be confirmed.
+4. Phase 3 continued: Sysmon + execution + telemetry.
 
 ## Known limitations
+- The dynamic VM steps have never run against real VMware; the exact `vmrun` behaviour (restore of a powered-off snapshot, `start`, `checkToolsState`, `copyFileFromHostToGuest` into an existing guest folder) is taken from VMware's documentation.
+- The VM is left running with the sample inside after a run; the next run restores the snapshot first.
 - Backend tests run on `mongomock`; run against a real MongoDB before relying on it.
 - Real-DIE tests are skipped wherever `diec` is not installed (DIE could not be downloaded in the dev sandbox, so it is the one tool never run for real); real-capa tests are skipped without capa + a rules folder.
 - capa runs inside the same job as everything else, so a large binary delays the whole result (up to `STATIC_CAPA_TIMEOUT_SECONDS`); the separate `static-heavy` queue arrives with Celery.
 - capa and YARA weights are `placeholder-v0` guesses (capa weighted 0.5, capability-only matches score 0).
-- A real DIE database that is not next to `diec` shows as `unrecorded` until `STATIC_DIE_DB_DIR` is set.
+- The DIE database hash shows as `unrecorded` until `STATIC_DIE_DB_DIR` is set.

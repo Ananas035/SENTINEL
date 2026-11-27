@@ -1,4 +1,17 @@
-/* Global styles: Tailwind layers, theme base and shared component classes. */
+/*
+ * Global stylesheet: Tailwind layers, the dark theme base and the shared component classes.
+ *
+ * Loaded once from src/main.jsx. Colour names such as ink-950 and slate-900 come from
+ * tailwind.config.js.
+ * Base: dark colour scheme, page background (ink-950 with two soft radial glows, fixed while
+ * scrolling), text selection colour and thin scrollbars.
+ * Component classes used across the JSX: .card and .card-header (panels), .btn, .btn-primary
+ * and .btn-ghost (buttons), .icon-btn (small square icon button), .field and .label (form
+ * inputs and their captions), .mono (code and hash text) and .grid-bg (faint grid that fades
+ * out). Utility: .text-balance.
+ * Accessibility: when the user asks the system for reduced motion, the fade, radar and blip
+ * animations are switched off.
+ */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

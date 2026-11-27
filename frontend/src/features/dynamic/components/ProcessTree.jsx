@@ -1,4 +1,17 @@
-// Process tree with per-process details (image, command line, attribution).
+/**
+ * Process tree of the dynamic result: which processes the sample started, and how they relate.
+ *
+ * Props: result (the dynamic result), selectedId (the highlighted process) and onSelect
+ * (called when a process is clicked). The tree is built from the result's process nodes and
+ * parent-child edges with buildProcessForest. Each row shows the process name, a "sample" badge
+ * on the root, a "flagged" badge, and the PID. Clicking a row shows its image path, command
+ * line, PID and PPID, and attribution in the panel underneath.
+ *
+ * "Flagged" means a finding of category "process" with a verdict effect names that process, and
+ * the match is by process name only. Missing values are shown as "not recorded" or a dash, and
+ * a process with no attribution is labelled "unattributed". All values come from the run and
+ * are untrusted, so they are shown as text only. With no processes it says none were attributed.
+ */
 import { GitBranch } from 'lucide-react';
 import { Badge, Card, CardHeader, EmptyState } from '../../../components/ui.jsx';
 import { buildProcessForest } from '../dynamicMeta.js';

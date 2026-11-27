@@ -1,4 +1,13 @@
-// Dynamic result tab summarising MITRE ATT&CK techniques from findings.
+/**
+ * MITRE ATT&CK tab of the dynamic result: the techniques referenced by the findings.
+ *
+ * Prop: findings, the same list the Behavior tab shows. It collects each distinct technique ID
+ * once, with its name and tactic when the backend supplied them, and lists the titles of the
+ * findings that cite it.
+ *
+ * The mapping is written by the backend rules, not by this tab, and nothing is inferred here.
+ * If no finding carries a technique, it says "No ATT&CK techniques mapped".
+ */
 import { Crosshair } from 'lucide-react';
 import { Badge, Card, CardHeader, EmptyState } from '../../../components/ui.jsx';
 

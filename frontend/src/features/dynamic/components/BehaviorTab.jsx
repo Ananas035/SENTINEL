@@ -1,4 +1,14 @@
-// Dynamic result tab listing behavioural findings by severity with evidence.
+/**
+ * Behavior tab of the dynamic result: the findings that the backend's rules raised.
+ *
+ * Prop: findings, a list from the backend. They are sorted from most to least severe (unknown
+ * severities go last). Each one shows its severity, title (or rule ID), MITRE technique IDs,
+ * description and evidence list (type and value).
+ *
+ * With no findings it shows "No behavioural findings" and says plainly that this is not proof
+ * that the sample is harmless, pointing to the Coverage tab. Evidence values come from the
+ * sample's run and are untrusted, so they are rendered as text only.
+ */
 import { ListChecks } from 'lucide-react';
 import { Badge, Card, CardHeader, EmptyState } from '../../../components/ui.jsx';
 import { SEVERITY_ORDER, SEVERITY_TONE } from '../dynamicMeta.js';

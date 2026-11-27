@@ -1,4 +1,16 @@
-// Static result page: verdict banner with score, and Findings/Details/Report/Raw tabs.
+/**
+ * Result page for a finished static analysis (the sample was inspected without being run).
+ *
+ * Opened by AnalysisResultView with the analysis object (prop: analysis), whose static_result
+ * field holds the backend's StaticResult. Top: a verdict banner with the score gauge, file type,
+ * coverage status, score status (final or provisional) and file name. Below: tabs for Findings
+ * (FindingsPanel next to SampleMetadata), Details (StaticDetails), Report (ReportPanel, or "No
+ * report" when none exists) and Raw (the full result as downloadable JSON).
+ *
+ * Rules: the verdict, score and coverage come from the backend exactly as returned. No
+ * detection or scoring logic runs in the browser, and this page never shows or mixes in any
+ * dynamic result. A provisional score or partial coverage is shown as such, never hidden.
+ */
 import { useState } from 'react';
 import { Braces, FileText, ListChecks, ScanSearch } from 'lucide-react';
 import { Badge, Card, EmptyState, ScoreGauge, Tabs } from '../../components/ui.jsx';

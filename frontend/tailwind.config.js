@@ -1,6 +1,17 @@
+/**
+ * Tailwind CSS theme for the Sentinel console: colours, fonts, shadows and animations.
+ *
+ * Which classes get generated: Tailwind scans index.html and every .js/.jsx file under src/.
+ * Colours: the built-in `slate` scale is overridden with softer, mid-tone values, so every
+ * existing `slate-*` class gets the lighter look without editing components. `ink` is the page
+ * and panel background scale. `sentinel` holds the accent colours (green, cyan, amber, red,
+ * violet).
+ * Also defines: fonts (Inter for text, JetBrains Mono for code and hashes), the `glow` and
+ * `card` shadows, an `opacity-12` step, and the animations fadeIn, radarSweep, radarPing and
+ * blip (the radar ones animate the shield crest in features/auth/RadarShield.jsx).
+ */
+
 /** @type {import('tailwindcss').Config} */
-// Theme: a softer, mid-tone slate (noticeably lighter than the old near-black console).
-// The `slate` scale is overridden so every component picks up the lighter surfaces.
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {

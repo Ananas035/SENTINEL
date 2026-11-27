@@ -1,4 +1,18 @@
-// Presentation helpers for the dynamic result. No detection logic lives in the UI.
+/**
+ * Display helpers shared by the dynamic result components. Presentation only.
+ *
+ * Contents:
+ *   - DYNAMIC_VERDICT_UI: headline text and colour tone for each of the four dynamic verdicts
+ *     (malicious, suspicious, no_threats_detected, inconclusive).
+ *   - SEVERITY_ORDER and SEVERITY_TONE: how finding severities are sorted and coloured.
+ *   - runSeconds(result): run length from the start and end times, or null if either is missing.
+ *   - buildProcessForest(tree): turns the flat process nodes and parent-to-child edges into a
+ *     lookup map, a children map and a list of root processes (the sample's root comes first).
+ *     Edges that point to unknown processes are ignored.
+ *
+ * Nothing here decides whether a sample is malicious. The verdict is computed by the backend,
+ * and the UI only chooses how to show it.
+ */
 export const DYNAMIC_VERDICT_UI = {
   malicious: { headline: 'Malicious activity', tone: 'danger' },
   suspicious: { headline: 'Suspicious activity', tone: 'warn' },

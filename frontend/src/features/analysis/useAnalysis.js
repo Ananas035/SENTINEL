@@ -1,4 +1,13 @@
-// Hook that loads an analysis and polls it while it is queued or running.
+/**
+ * Hook that loads one analysis from the API and keeps it fresh while it is running.
+ *
+ * useAnalysis(analysisId, intervalMs = 2000) returns { analysis, error, reload }. It fetches
+ * through analysesApi.get, then fetches again every intervalMs for as long as the status is
+ * "queued" or "running". Polling stops once the run reaches any other status, when a request
+ * fails (the error is returned), or when the component unmounts or the ID changes.
+ *
+ * Used by AnalysisPage. The hook only passes data through; it never changes or guesses status.
+ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { analysesApi } from '../../api/analyses.js';
 

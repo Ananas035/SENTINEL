@@ -1,4 +1,17 @@
-// Drag-and-drop file picker with client-side size check.
+/**
+ * Drag-and-drop file picker used on the new-analysis pages.
+ *
+ * Props: file (the chosen File or null), onFile (called with the chosen file, or null to
+ * remove it), accept (passed to the file input), hint (help text), disabled (locked while
+ * uploading) and maxBytes (size limit). Without a file it shows a drop area that also opens the
+ * browser's file dialog on click, and it takes only the first file dropped. With a file it
+ * shows the name and size, and a remove button.
+ *
+ * The size check here is a convenience that turns the card red when the file exceeds maxBytes.
+ * It does not enforce anything: the backend checks the size limit and identifies the real file
+ * type from the file's bytes. The file is never read or opened in the browser, and the file name
+ * is shown as text only.
+ */
 import { useRef, useState } from 'react';
 import { FileCode2, UploadCloud, X } from 'lucide-react';
 import { formatBytes } from '../../../lib/format.js';

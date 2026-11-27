@@ -1,4 +1,18 @@
-// API calls for analyses: upload (with progress), list, get, report.
+/**
+ * API calls for analyses (an uploaded sample plus one run of one mode, static or dynamic).
+ *
+ * Exports `analysesApi` with:
+ *  - upload({ file, mode, options, onProgress, signal }): POST /api/analyses?mode=... as
+ *    multipart form data (the file plus the mode options as JSON). It uses XMLHttpRequest
+ *    instead of fetch only because fetch cannot report upload progress; onProgress receives
+ *    0 to 100. An AbortSignal cancels the upload. It sends the session cookie and fails with
+ *    the same ApiError shape as every other call.
+ *  - get(id): GET /api/analyses/{id}, the run with its status, stage and results.
+ *  - report(id): GET /api/analyses/{id}/report.
+ *  - list(limit = 50): GET /api/analyses?limit=N.
+ * The server decides what is accepted (file types, size, options). The UI only mirrors the
+ * limits it reads from /api/meta. Ids and numbers are URL-encoded before going into a URL.
+ */
 import { API_BASE, ApiError, errorFromPayload, request } from './client.js';
 
 function upload({ file, mode, options, onProgress, signal }) {

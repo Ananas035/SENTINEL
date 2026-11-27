@@ -1,4 +1,19 @@
-// Dynamic result page: verdict header, sandbox pane, process tree and detail tabs.
+/**
+ * Result page for a finished dynamic analysis (the sample ran inside the isolated sandbox VM).
+ *
+ * Opened by AnalysisResultView with the analysis object (prop: analysis), whose
+ * dynamic_result field holds the backend's result. Layout, top to bottom: VerdictHeader, the
+ * SandboxScreen and ProcessTree side by side, then tabs: Behavior (with SampleMetadata),
+ * Network, Artifacts, MITRE ATT&CK, Coverage, Report and Raw (the full result as JSON).
+ * Selecting a process in the tree or on the timeline is shared between the two panes.
+ *
+ * Rules: the verdict, findings and coverage come from the backend exactly as returned, and no
+ * detection logic runs in the browser. This mode never shows or mixes in any static verdict.
+ * The Report tab shows "No report" when the backend generated none.
+ *
+ * Known limit: this view was built against the planned result shape and has not yet been
+ * exercised with real dynamic results, because the dynamic engine is not implemented yet.
+ */
 import { useState } from 'react';
 import { Braces, Crosshair, FileText, Files, ListChecks, Network, Radar } from 'lucide-react';
 import { EmptyState, Tabs } from '../../components/ui.jsx';
