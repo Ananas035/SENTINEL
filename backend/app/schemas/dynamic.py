@@ -7,8 +7,11 @@ field names below (`dynamic_verdict`, `verdict_reasons`, `stop_reason`, `process
 
 What this version records:
 - `steps`: each successful VM step (restore snapshot, network check, start, wait for VMware
-  Tools, copy sample, verify the sample's SHA-256, cleanup) with its start and end time. A failed
-  step produces no result; the run is marked failed with the step name in its error.
+  Tools, copy sample, verify the sample's SHA-256, the manual inspection window, cleanup) with
+  its start and end time. A failed step produces no result; the run is marked failed with the
+  step name in its error.
+- `inspection`: when the manual inspection window opened and was due to close, when it actually
+  ended, and whether it was stopped early. The sample is not executed during the window.
 - `environment`: the guest OS, the VM's file name without its folder, the snapshot name, the
   path of the sample inside the guest and the VM's power state. No host file system path is ever
   stored.
@@ -57,6 +60,16 @@ class DynamicCoverage(BaseModel):
     limitations: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class DynamicInspection(BaseModel):
+    """The manual inspection window: the VM was running with the staged sample available."""
+
+    started_at: datetime
+    expires_at: datetime
+    ended_at: datetime
+    planned_seconds: int
+    ended_early: bool = False
+
+
 class DynamicResult(BaseModel):
     schema_version: str = SCHEMA_VERSION
     analysis_id: str
@@ -67,6 +80,7 @@ class DynamicResult(BaseModel):
     stop_reason: str = "not_executed"
     processing_status: str = "not_applicable"
     cleanup_status: str = "not_cleaned"
+    inspection: DynamicInspection | None = None
     environment: DynamicEnvironment
     steps: list[DynamicStep]
     coverage: DynamicCoverage

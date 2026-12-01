@@ -182,6 +182,9 @@ class VmwareSettings(_Group):
     start_mode: Literal["gui", "nogui"] = "gui"  # gui shows the VM window on the host
     command_timeout_seconds: int = Field(default=180, gt=0)  # one vmrun command (revert, start, copy)
     tools_timeout_seconds: int = Field(default=180, gt=0)  # waiting for VMware Tools after power-on
+    # After the sample is staged and verified, leave the VM running this long for manual
+    # inspection. The sample is never executed; it is removed when the window ends.
+    inspection_seconds: int = Field(default=600, gt=0)
 
     @field_validator("vmrun_path", "win_vmx_path")
     @classmethod

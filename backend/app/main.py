@@ -35,6 +35,7 @@ from app.core.logging import configure_logging
 from app.db.indexes import ensure_indexes
 from app.db.mongo import MongoManager
 from app.engines.base import AnalysisEngine
+from app.engines.dynamic.engine import DynamicEngine
 from app.engines.registry import build_engines
 from app.engines.reporting.engine import ReportingEngine
 from app.jobs.inprocess_runner import InProcessRunner
@@ -67,6 +68,13 @@ def create_app(
         await ensure_indexes(database)
 
         analyses = AnalysisRepository(database)
+        active_engines = engines if engines is not None else build_engines(settings, database)
+        # An inspection window or cleanup left open by a dead process is not trusted. Recover it
+        # before generic stuck-run recovery, so the run gets the more specific error and the VM
+        # is quarantined even when JOBS_RECOVER_STUCK_ON_STARTUP is off.
+        dynamic_engine = active_engines.get(AnalysisMode.DYNAMIC)
+        if isinstance(dynamic_engine, DynamicEngine):
+            await dynamic_engine.recover_interrupted()
         if settings.jobs.recover_stuck_on_startup:
             recovered = await analyses.fail_unfinished("server_restarted: the run was interrupted")
             if recovered:
@@ -75,7 +83,6 @@ def create_app(
         app.state.settings = settings
         app.state.db = database
         app.state.storage = SampleStorage(settings.storage)
-        active_engines = engines if engines is not None else build_engines(settings, database)
         reporting = ReportingEngine(settings.llm, ResultRepository(database))
         app.state.engines = active_engines
         app.state.reporting = reporting

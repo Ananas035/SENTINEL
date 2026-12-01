@@ -14,14 +14,18 @@ The sample copied into the guest is the stored sample on the host. No VMware is 
 STATUS.md for what this does and does not prove. Uses mongomock.
 """
 
+import asyncio
 import json
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.core.config import VmwareSettings
+from app.main import create_app
 from app.engines.dynamic.engine import DynamicEngine
 from app.engines.dynamic.vmware import VmwareController
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.dynamic_vm_repository import DynamicVmRepository
 from app.repositories.result_repository import ResultRepository
 from app.schemas.common import AnalysisMode
 from tests.helpers.vmrun_stub import VmrunStub
@@ -45,7 +49,7 @@ def vm(tmp_path):
     vmx.write_text('ethernet0.present = "TRUE"\nethernet0.connectionType = "hostonly"\n')
     settings = VmwareSettings(
         vmrun_path=str(vmrun), win_vmx_path=str(vmx), win_snapshot="clean-base",
-        guest_user="analyst", guest_password=GUEST_PASSWORD,
+        guest_user="analyst", guest_password=GUEST_PASSWORD, inspection_seconds=1,
     )
     return settings, vmx
 
@@ -57,7 +61,7 @@ def dynamic_client(make_client, db, vm):
     def _make(stub: VmrunStub, vmware_settings=None):
         s = vmware_settings or settings
         engine = DynamicEngine(
-            s, ResultRepository(db), AnalysisRepository(db),
+            s, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db),
             controller=VmwareController(s, runner=stub, sleep=no_sleep),
         )
         client = make_client(engines={AnalysisMode.DYNAMIC: engine})
@@ -81,8 +85,8 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
     assert stub.commands == [
         "revertToSnapshot", "list", "start", "checkToolsState",
         "copyFileFromHostToGuest", "fileExistsInGuest", "copyFileFromGuestToHost",
-        # cleanup: the staged file is found and deleted, then the VM is powered off
-        "fileExistsInGuest", "deleteFileInGuest", "list", "stop", "list",
+        # cleanup: the staged file is found, deleted, and confirmed gone, then the VM is powered off
+        "fileExistsInGuest", "deleteFileInGuest", "fileExistsInGuest", "list", "stop", "list",
     ]
     assert stub.calls[0][-2:] == [str(vmx), "clean-base"]
     copy = next(call for call in stub.calls if VmrunStub.command_of(call) == "copyFileFromHostToGuest")
@@ -93,7 +97,7 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
     r = doc["dynamic_result"]
     assert [s["name"] for s in r["steps"]] == [
         "restore_clean_snapshot", "network_check", "start_vm", "wait_for_vmware_tools",
-        "copy_sample_to_guest", "verify_sample_hash", "cleanup",
+        "copy_sample_to_guest", "verify_sample_hash", "inspection_window", "cleanup",
     ]
     verify = next(s for s in r["steps"] if s["name"] == "verify_sample_hash")
     assert doc["sample_id"] in verify["detail"]
@@ -103,8 +107,130 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
     assert r["findings"] == [] and r["sample_sha256"] == doc["sample_id"]
     assert r["environment"]["vm_name"] == "win10" and r["environment"]["guest_sample_path"] == guest_target
     assert r["environment"]["vm_state"] == "stopped" and stub.running is False
+    # the 1-second test window expired on its own and the result records it
+    assert r["inspection"]["planned_seconds"] == 1 and r["inspection"]["ended_early"] is False
+    assert doc["vm_inspection"] is None and doc["vm_quarantined"] is False
     assert str(tmp_path) not in json.dumps(doc)  # no host path anywhere in the API response
     assert GUEST_PASSWORD not in json.dumps(doc)
+
+
+def test_inspection_window_exposes_a_countdown_and_keeps_the_sample(dynamic_client, vm):
+    settings, vmx = vm
+    longer = settings.model_copy(update={"inspection_seconds": 30})
+    stub = VmrunStub(str(vmx))
+    client = dynamic_client(stub, vmware_settings=longer)
+    created = upload(client, mode="dynamic", name=SAMPLE_NAME).json()
+
+    doc = wait_for(
+        client,
+        created["analysis_id"],
+        lambda d: d.get("stage") == "inspection_window" and d.get("vm_inspection"),
+        timeout=10,
+    )
+    inspection = doc["vm_inspection"]
+    assert doc["status"] == "running"
+    assert inspection["state"] == "inspecting"
+    assert inspection["vm_state"] == "running"
+    assert inspection["cleanup_status"] == "pending"
+    assert inspection["remaining_seconds"] > 0
+    assert inspection["started_at"] and inspection["expires_at"]
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    assert stub.running is True and guest_path in stub.guest_files
+    assert "deleteFileInGuest" not in stub.commands  # the sample is available during the window
+
+    response = client.post(f"/api/analyses/{created['analysis_id']}/stop-vm")
+    assert response.status_code == 200 and response.json() == {"status": "stopped"}
+    done = wait_for(client, created["analysis_id"], lambda d: d["status"] == "completed", timeout=10)
+    result = done["dynamic_result"]
+    assert result["cleanup_status"] == "clean"
+    assert result["inspection"]["ended_early"] is True
+    assert result["environment"]["vm_state"] == "stopped"
+    assert stub.running is False and guest_path not in stub.guest_files
+    assert stub.commands.count("deleteFileInGuest") == 1
+    assert done["vm_inspection"] is None and done["vm_quarantined"] is False
+
+
+def test_manual_stop_does_not_clean_up_twice(dynamic_client, vm):
+    settings, vmx = vm
+    longer = settings.model_copy(update={"inspection_seconds": 30})
+    stub = VmrunStub(str(vmx))
+    client = dynamic_client(stub, vmware_settings=longer)
+    created = upload(client, mode="dynamic", name=SAMPLE_NAME).json()
+    wait_for(client, created["analysis_id"], lambda d: d.get("stage") == "inspection_window", timeout=10)
+
+    first = client.post(f"/api/analyses/{created['analysis_id']}/stop-vm")
+    assert first.status_code == 200
+    wait_for(client, created["analysis_id"], lambda d: d["status"] == "completed", timeout=10)
+    deletes = stub.commands.count("deleteFileInGuest")
+
+    second = client.post(f"/api/analyses/{created['analysis_id']}/stop-vm")
+    assert second.status_code == 200 and second.json() == {"status": "already_stopped"}
+    assert stub.commands.count("deleteFileInGuest") == deletes
+
+
+def test_restart_during_inspection_quarantines_the_vm_until_recovery(settings, db, tmp_path):
+    vmrun = tmp_path / "vmrun.exe"
+    vmrun.write_text("")
+    vmx = tmp_path / "vms" / "win10.vmx"
+    vmx.parent.mkdir()
+    vmx.write_text('ethernet0.present = "TRUE"\nethernet0.connectionType = "hostonly"\n')
+    long_settings = VmwareSettings(
+        vmrun_path=str(vmrun), win_vmx_path=str(vmx), win_snapshot="clean-base",
+        guest_user="analyst", guest_password=GUEST_PASSWORD, inspection_seconds=30,
+    )
+    short_settings = long_settings.model_copy(update={"inspection_seconds": 1})
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+
+    stub1 = VmrunStub(str(vmx))
+    engine1 = DynamicEngine(
+        long_settings, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db),
+        controller=VmwareController(long_settings, runner=stub1, sleep=no_sleep),
+    )
+    first = TestClient(create_app(settings, db=db, engines={AnalysisMode.DYNAMIC: engine1}))
+    first.__enter__()
+    try:
+        first.post("/api/auth/register", json={"name": "A", "email": "a@example.com", "password": USER_PASSWORD})
+        created = upload(first, mode="dynamic", name=SAMPLE_NAME).json()
+        wait_for(first, created["analysis_id"], lambda d: d.get("stage") == "inspection_window", timeout=10)
+        assert stub1.running is True and guest_path in stub1.guest_files
+    finally:
+        first.__exit__(None, None, None)  # cancels the run task, leaving the window record open
+
+    # A fresh process: startup recovery must not trust the open window.
+    stub2 = VmrunStub(str(vmx), running=True)
+    stub2.guest_files.add(guest_path)
+    engine2 = DynamicEngine(
+        short_settings, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db),
+        controller=VmwareController(short_settings, runner=stub2, sleep=no_sleep),
+    )
+    second = TestClient(create_app(settings, db=db, engines={AnalysisMode.DYNAMIC: engine2}))
+    second.__enter__()
+    try:
+        recovered = asyncio.run(AnalysisRepository(db).get_internal(created["analysis_id"]))
+        assert recovered["status"] == "failed"
+        assert recovered["error"].startswith("inspection_interrupted")
+        state = asyncio.run(DynamicVmRepository(db).get())
+        assert state["state"] == "quarantined"
+        assert stub2.running is False and guest_path not in stub2.guest_files
+
+        second.post("/api/auth/register", json={"name": "B", "email": "b@example.com", "password": USER_PASSWORD})
+        refused = upload(second, mode="dynamic", name=SAMPLE_NAME).json()
+        doc = wait_for(second, refused["analysis_id"], lambda d: d["status"] == "failed", timeout=10)
+        assert doc["error"].startswith("vm_quarantined")
+        assert doc["vm_quarantined"] is True
+        assert "copyFileFromHostToGuest" not in stub2.commands
+
+        calls = len(stub2.calls)
+        response = second.post(f"/api/analyses/{refused['analysis_id']}/stop-vm")
+        assert response.status_code == 200
+        assert len(stub2.calls) > calls  # recovery did touch the VM
+        assert asyncio.run(DynamicVmRepository(db).get())["state"] == "idle"
+
+        again = finish(second)  # a new run is allowed and completes
+        assert again["status"] == "completed"
+        assert again["dynamic_result"]["cleanup_status"] == "clean"
+    finally:
+        second.__exit__(None, None, None)
 
 
 def test_a_vm_that_is_already_running_is_not_started_again(dynamic_client, vm):
@@ -245,7 +371,7 @@ def test_two_runs_never_use_the_vm_at_the_same_time(dynamic_client, vm):
     one_run = [
         "revertToSnapshot", "list", "start", "checkToolsState",
         "copyFileFromHostToGuest", "fileExistsInGuest", "copyFileFromGuestToHost",
-        "fileExistsInGuest", "deleteFileInGuest", "list", "stop", "list",
+        "fileExistsInGuest", "deleteFileInGuest", "fileExistsInGuest", "list", "stop", "list",
     ]
     # cleanup powers the VM off, so the second run starts it again; neither run overlaps the other
     assert stub.commands == one_run + one_run

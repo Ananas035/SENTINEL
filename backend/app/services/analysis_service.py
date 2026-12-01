@@ -36,6 +36,7 @@ from app.engines.reporting.engine import ReportingEngine
 from app.engines.reporting.graph import build_evidence_graph
 from app.jobs.runner import JobRunner
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.dynamic_vm_repository import DynamicVmRepository
 from app.repositories.result_repository import ResultRepository
 from app.repositories.sample_repository import SampleRepository
 from app.schemas.common import AnalysisMode, AnalysisStatus, FileType
@@ -55,6 +56,7 @@ class AnalysisService:
         runner: JobRunner,
         dynamic_engine: DynamicEngine | None = None,
         reporting_engine: ReportingEngine | None = None,
+        vm_state: DynamicVmRepository | None = None,
     ) -> None:
         self._settings = settings
         self._analyses = analyses
@@ -64,6 +66,7 @@ class AnalysisService:
         self._runner = runner
         self._dynamic_engine = dynamic_engine
         self._reporting = reporting_engine
+        self._vm_state = vm_state
 
     # ------------------------------------------------------------------ options
     def parse_options(self, mode: AnalysisMode, raw: str | None) -> dict[str, Any]:
@@ -157,6 +160,7 @@ class AnalysisService:
         doc["static_result"] = static_result
         doc["dynamic_result"] = dynamic_result
         doc["report"] = report
+        doc["vm_inspection"], doc["vm_quarantined"] = await self._vm_summary(analysis_id)
         if report and report.get("graph"):
             doc["evidence_graph"] = report["graph"]
         elif static_result is not None or dynamic_result is not None:
@@ -169,6 +173,30 @@ class AnalysisService:
         else:
             doc["evidence_graph"] = None
         return doc
+
+    async def _vm_summary(self, analysis_id: str) -> tuple[dict[str, Any] | None, bool]:
+        """The live inspection window for this run (if it owns one) and the VM-wide quarantine."""
+        if self._vm_state is None:
+            return None, False
+        state = await self._vm_state.get()
+        if not state:
+            return None, False
+        if state.get("state") == "quarantined":
+            return None, True
+        if state.get("analysis_id") != analysis_id or state.get("state") not in {"inspecting", "cleaning"}:
+            return None, False
+        expires = state.get("inspection_expires_at")
+        if expires is not None and expires.tzinfo is None:
+            expires = expires.replace(tzinfo=UTC)
+        remaining = max(0, int((expires - datetime.now(UTC)).total_seconds())) if expires else None
+        return {
+            "state": state["state"],
+            "vm_state": "running",
+            "cleanup_status": "pending",
+            "started_at": state.get("inspection_started_at"),
+            "expires_at": state.get("inspection_expires_at"),
+            "remaining_seconds": remaining,
+        }, False
 
     async def get_report(self, analysis_id: str, owner_id: str) -> dict:
         doc = await self._analyses.get_for_owner(analysis_id, owner_id)
@@ -203,7 +231,20 @@ class AnalysisService:
         if analysis["mode"] != AnalysisMode.DYNAMIC.value:
             raise AppError("not_dynamic", 409, "Only a dynamic analysis uses the sandbox VM")
         if analysis["status"] in {AnalysisStatus.QUEUED.value, AnalysisStatus.RUNNING.value}:
-            raise AppError("analysis_in_progress", 409, "Wait for the dynamic run to finish before stopping the VM")
+            # The manual inspection window is the one running state where stopping the VM is
+            # expected: the run task owns cleanup, and the engine coordinates with it.
+            inspection_active = False
+            if self._vm_state is not None:
+                state = await self._vm_state.get()
+                inspection_active = bool(
+                    state
+                    and state.get("analysis_id") == analysis_id
+                    and state.get("state") in {"inspecting", "cleaning"}
+                )
+            if not inspection_active:
+                raise AppError(
+                    "analysis_in_progress", 409, "Wait for the dynamic run to finish before stopping the VM"
+                )
         if self._dynamic_engine is None:
             raise AppError("dynamic_not_available", 503, "The dynamic VM controller is not available")
 

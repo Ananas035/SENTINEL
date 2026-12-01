@@ -16,8 +16,9 @@ What the controller can do:
   retrying a few times because the guest can need a moment after VMware Tools start.
 - `hash_sample_in_guest`: read the staged file back from the guest (`copyFileFromGuestToHost`)
   and return its SHA-256, so the caller can compare it with the uploaded sample.
-- `remove_sample_from_guest`: delete the staged file from the guest (`deleteFileInGuest`) and
-  report whether it was there, so a run can leave nothing behind.
+- `remove_sample_from_guest`: delete the staged file from the guest (`deleteFileInGuest`),
+  confirm it is gone (`fileExistsInGuest`), and report whether it was there, so a run can leave
+  nothing behind.
 - `stop_vm`: power the VM off, either gracefully or with a forced hard stop. The forced stop is
   used after a failed reset or cleanup, when the guest can no longer be trusted.
 
@@ -391,8 +392,9 @@ class VmwareController:
     async def remove_sample_from_guest(self, guest_path: str) -> bool:
         """Delete the staged sample from the guest. Return False if it was already absent.
 
-        Raises VmwareError when the guest cannot be asked or the delete fails, so the caller
-        can report cleanup as failed instead of assuming the sample is gone.
+        The deletion is confirmed with `fileExistsInGuest` before returning, so cleanup cannot
+        claim success while the sample is still there. Raises VmwareError when the guest cannot
+        be asked, the delete fails, or the file is still present afterwards.
         """
         if not await self.guest_file_exists(guest_path):
             return False
@@ -403,4 +405,6 @@ class VmwareController:
             guest=True,
             paths=(guest_path,),
         )
+        if await self.guest_file_exists(guest_path):
+            raise VmwareError("the staged sample is still present in the guest after deleteFileInGuest")
         return True

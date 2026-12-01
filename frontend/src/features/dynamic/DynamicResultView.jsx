@@ -1,7 +1,8 @@
 /**
  * Result page for VM preparation: the clean snapshot is restored, the guest is booted, the
- * sample is staged and verified, then removed and the VM powered off, all without execution.
- * Live desktop access and telemetry are not implemented.
+ * sample is staged and verified, left running for a manual inspection window, then removed and
+ * the VM powered off, all without execution. Live desktop access and telemetry are not
+ * implemented.
  *
  * Opened by AnalysisResultView with the analysis object (prop: analysis), whose
  * dynamic_result field holds the backend's result. Layout, top to bottom: VerdictHeader, the
@@ -23,6 +24,7 @@ import ReportPanel from '../report/ReportPanel.jsx';
 import EvidenceGraphCard from '../report/EvidenceGraphCard.jsx';
 import SampleMetadata from '../analysis/components/SampleMetadata.jsx';
 import { analysesApi } from '../../api/analyses.js';
+import { formatDateTime } from '../../lib/format.js';
 import VerdictHeader from './components/VerdictHeader.jsx';
 import SandboxScreen from './components/SandboxScreen.jsx';
 import ProcessTree from './components/ProcessTree.jsx';
@@ -56,6 +58,21 @@ export default function DynamicResultView({ analysis, onRefresh }) {
   return (
     <div className="space-y-6">
       <VerdictHeader analysis={analysis} />
+
+      {result.inspection ? (
+        <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-5 py-4">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+            Manual inspection window
+          </p>
+          <p className="mt-1 text-sm text-slate-300">
+            The sample was staged and verified, then left available from{' '}
+            {formatDateTime(result.inspection.started_at)} until{' '}
+            {formatDateTime(result.inspection.expires_at)}
+            {result.inspection.ended_early ? ' (stopped early)' : ' (ended at expiry)'}. It was not
+            executed.
+          </p>
+        </div>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <SandboxScreen result={result} />

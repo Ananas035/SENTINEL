@@ -100,6 +100,10 @@ def test_sample_goes_to_the_guest_users_desktop_unless_a_folder_is_set():
     assert VmwareSettings(guest_user="analyst", guest_sample_dir="C:\\Samples").sample_dir == "C:\\Samples"
 
 
+def test_manual_inspection_window_defaults_to_ten_minutes():
+    assert VmwareSettings().inspection_seconds == 600
+
+
 # ------------------------------------------------------------------------------ network check
 @pytest.mark.parametrize(
     "vmx_text, expected",
@@ -303,12 +307,30 @@ async def test_remove_sample_from_guest_deletes_only_when_present(settings):
     stub.guest_files.add(guest_path)
 
     assert await vm.remove_sample_from_guest(guest_path) is True
-    assert stub.commands == ["fileExistsInGuest", "deleteFileInGuest"]
+    assert stub.commands == ["fileExistsInGuest", "deleteFileInGuest", "fileExistsInGuest"]
     assert guest_path not in stub.guest_files
 
     vm2, stub2 = make(settings)  # nothing staged: the "not found" answer is not an error
     assert await vm2.remove_sample_from_guest(guest_path) is False
     assert stub2.commands == ["fileExistsInGuest"]
+
+
+async def test_remove_sample_fails_if_the_file_is_still_present_after_delete(settings):
+    from app.engines.dynamic.vmware import VmrunResult
+
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    stub = VmrunStub(settings.win_vmx_path)
+    stub.guest_files.add(guest_path)
+
+    def runner(argv, timeout):
+        if VmrunStub.command_of(argv) == "deleteFileInGuest":
+            stub.calls.append(list(argv))
+            return VmrunResult(0, "")  # pretend success but leave the file in place
+        return stub(argv, timeout)
+
+    vm = VmwareController(settings, runner=runner, sleep=no_sleep)
+    with pytest.raises(VmwareError, match="still present in the guest after deleteFileInGuest"):
+        await vm.remove_sample_from_guest(guest_path)
 
 
 async def test_remove_sample_from_guest_reports_a_failed_delete_without_leaking(settings):

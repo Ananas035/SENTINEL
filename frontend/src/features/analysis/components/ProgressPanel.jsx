@@ -6,6 +6,12 @@
  * progress bar, and the full list of stages for the run's mode (from stepsForMode in
  * lib/format.js) marked done, active or pending. A short hint is shown for the active stage.
  *
+ * While the manual inspection window is open (analysis.vm_inspection), a prominent countdown
+ * shows the time left before automatic cleanup, explains that the sample is staged but not
+ * executed, and offers "Stop inspection and clean up now". The countdown is computed locally
+ * from the window's expiry time and ticks every second; the stage and state still come from the
+ * backend.
+ *
  * The percentage is only an estimate based on the stage position, and it is capped at 95% so
  * the bar never claims completion before the backend reports it. This panel does not poll;
  * fresh data comes from the useAnalysis hook. The stage hints are fixed text.
@@ -13,7 +19,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Clock3, Loader2, Radio, Timer } from 'lucide-react';
 import { Badge, Card, CardHeader, CopyButton, ProgressBar } from '../../../components/ui.jsx';
+import StopVmButton from './StopVmButton.jsx';
 import {
+  formatDateTime,
   formatDuration,
   MODE_META,
   parseDateTime,
@@ -33,6 +41,8 @@ const STEP_HINTS = {
   starting_vm: 'Booting the isolated Windows guest.',
   waiting_for_tools: 'Waiting for the VMware Tools handshake.',
   staging_sample: 'Copying the uploaded sample to the guest desktop and verifying its hash.',
+  inspection_window:
+    'The sample is staged and verified; the VM stays running for manual inspection. It is not executed.',
   cleaning_up: 'Removing the staged sample and powering the VM off.',
   dynamic_complete: 'The VM is powered off and the staged sample was removed. The sample was not executed.',
   reporting: 'Building the deterministic report, graph and recommendations.',
@@ -62,6 +72,25 @@ export default function ProgressPanel({ analysis }) {
 
   const modeMeta = MODE_META[analysis.mode] || { label: analysis.mode };
   const isQueued = analysis.status === 'queued';
+
+  const inspection = analysis.vm_inspection;
+  const inspectionStart = parseDateTime(inspection?.started_at);
+  const inspectionExpires = parseDateTime(inspection?.expires_at);
+  const inspectionRemaining = inspectionExpires
+    ? Math.max(0, inspectionExpires.getTime() - now)
+    : 0;
+  const inspectionTotal =
+    inspectionStart && inspectionExpires
+      ? inspectionExpires.getTime() - inspectionStart.getTime()
+      : 0;
+  const inspectionElapsed = inspectionStart
+    ? Math.max(0, now - inspectionStart.getTime())
+    : 0;
+  const inspectionPercent =
+    inspectionTotal > 0
+      ? Math.min(100, Math.max(0, (inspectionElapsed / inspectionTotal) * 100))
+      : 0;
+  const inspectionCleaning = inspection?.state === 'cleaning';
 
   return (
     <Card>
@@ -111,6 +140,61 @@ export default function ProgressPanel({ analysis }) {
             </span>
           </div>
         </div>
+
+        {inspection ? (
+          <div className="rounded-xl border border-cyan-400/30 bg-cyan-500/[0.07] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-cyan-300/80">
+                  Manual inspection window
+                </p>
+                <p className="mt-1 font-mono text-2xl font-semibold text-cyan-100">
+                  {formatDuration(inspectionRemaining)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  {inspectionCleaning ? 'left when cleanup started' : 'remaining before automatic cleanup'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  VM {inspection.vm_state || 'running'} · cleanup{' '}
+                  {inspection.cleanup_status || 'pending'}
+                </p>
+              </div>
+              <Badge tone={inspectionCleaning ? 'warn' : 'info'} dot>
+                {inspectionCleaning ? 'Cleaning up' : 'Sample staged'}
+              </Badge>
+            </div>
+            <ProgressBar
+              value={inspectionCleaning ? 100 : inspectionPercent}
+              tone={inspectionCleaning ? 'warn' : 'info'}
+              className="mt-3"
+            />
+            <p className="mt-3 text-[11px] leading-relaxed text-slate-300">
+              The sample is staged on the guest desktop and its SHA-256 was verified. It has{' '}
+              <span className="font-semibold text-cyan-200">not been executed</span> and will not run
+              automatically.
+            </p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              {inspectionExpires
+                ? `Automatic cleanup at ${formatDateTime(inspection.expires_at)}: the sample is removed and the VM is powered off.`
+                : 'Automatic cleanup removes the sample and powers the VM off.'}
+            </p>
+            <div className="mt-3 flex justify-end">
+              {inspectionCleaning ? (
+                <span className="inline-flex items-center gap-2 text-xs text-amber-200">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Cleanup is running…
+                </span>
+              ) : (
+                <StopVmButton
+                  analysisId={analysis.analysis_id}
+                  label="Stop inspection and clean up now"
+                  busyLabel="Cleaning up…"
+                  successText="Inspection ended; the sample was removed and the VM stopped."
+                  title="Remove the staged sample and power the VM off now"
+                />
+              )}
+            </div>
+          </div>
+        ) : null}
 
         <ol className="relative">
           {steps.map((step, index) => {
@@ -174,8 +258,9 @@ export default function ProgressPanel({ analysis }) {
 
         {analysis.mode !== 'static' ? (
           <p className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200/80">
-            This run restores and boots the VM, stages and verifies the sample, then removes it and powers
-            the VM off. It does not launch the sample, collect telemetry, or provide a live browser console.
+            This run restores and boots the VM, stages and verifies the sample, then leaves it running for
+            a manual inspection window before removing it and powering the VM off. It does not launch the
+            sample, collect telemetry, or provide a live browser console.
           </p>
         ) : null}
 
