@@ -7,14 +7,16 @@ field names below (`dynamic_verdict`, `verdict_reasons`, `stop_reason`, `process
 
 What this version records:
 - `steps`: each successful VM step (restore snapshot, network check, start, wait for VMware
-  Tools, copy sample, verify the sample's SHA-256) with its start and end time. A failed step
-  produces no result; the run is marked failed with the step name in its error.
-- `environment`: the guest OS, the VM's file name without its folder, the snapshot name and the
-  path of the sample inside the guest. No host file system path is ever stored.
+  Tools, copy sample, verify the sample's SHA-256, cleanup) with its start and end time. A failed
+  step produces no result; the run is marked failed with the step name in its error.
+- `environment`: the guest OS, the VM's file name without its folder, the snapshot name, the
+  path of the sample inside the guest and the VM's power state. No host file system path is ever
+  stored.
 - `dynamic_verdict` is always `inconclusive` and `coverage` lists what was not done, because the
   sample is not executed yet. No behaviour, process or network data is invented.
-- `cleanup_status` is `not_cleaned`: the VM is left running with the sample in it. The next
-  dynamic run restores the clean snapshot first.
+- `cleanup_status` is `clean` when the staged sample was removed and the VM powered off, or
+  `cleanup_failed` when that did not work (the VM is then quarantined until the stop-VM action
+  clears it). Older results may still say `not_cleaned`.
 
 Later phases add the executed behaviour, telemetry, process tree and the real verdict policy
 to this same document shape.

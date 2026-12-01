@@ -71,7 +71,7 @@ function StopVmButton({ analysisId }) {
         type="button"
         onClick={stopVm}
         disabled={stopping}
-        title="Gracefully shut down the analysis VM"
+        title="Power off the analysis VM (also clears a quarantine)"
         className="inline-flex items-center gap-2 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:cursor-wait disabled:opacity-60"
       >
         {stopping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />}

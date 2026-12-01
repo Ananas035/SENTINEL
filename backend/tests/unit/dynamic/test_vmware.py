@@ -297,6 +297,45 @@ async def test_hash_sample_in_guest_reports_a_failed_copy_without_leaking(settin
     assert PASSWORD not in message and "C:\\Users" not in message
 
 
+async def test_remove_sample_from_guest_deletes_only_when_present(settings):
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, stub = make(settings)
+    stub.guest_files.add(guest_path)
+
+    assert await vm.remove_sample_from_guest(guest_path) is True
+    assert stub.commands == ["fileExistsInGuest", "deleteFileInGuest"]
+    assert guest_path not in stub.guest_files
+
+    vm2, stub2 = make(settings)  # nothing staged: the "not found" answer is not an error
+    assert await vm2.remove_sample_from_guest(guest_path) is False
+    assert stub2.commands == ["fileExistsInGuest"]
+
+
+async def test_remove_sample_from_guest_reports_a_failed_delete_without_leaking(settings):
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, stub = make(settings, fail_on={"deleteFileInGuest": (1, f"Error: {PASSWORD} {guest_path}")})
+    stub.guest_files.add(guest_path)
+
+    with pytest.raises(VmwareError) as exc:
+        await vm.remove_sample_from_guest(guest_path)
+    message = str(exc.value)
+    assert message.startswith("vmrun deleteFileInGuest failed")
+    assert PASSWORD not in message and "C:\\Users" not in message
+
+
+async def test_guest_file_exists_raises_a_real_failure_instead_of_saying_absent(settings):
+    vm, _ = make(settings, fail_on={"fileExistsInGuest": (1, "Error: VMware Tools is not running")})
+    with pytest.raises(VmwareError, match="VMware Tools is not running"):
+        await vm.guest_file_exists("C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe")
+
+
+async def test_stop_vm_force_uses_a_hard_power_off(settings):
+    vm, stub = make(settings, running=True)
+    assert await vm.stop_vm(force=True) is True
+    assert stub.commands == ["list", "stop", "list"]
+    assert stub.calls[1][-1] == "hard" and stub.running is False
+
+
 async def test_stop_vm_uses_graceful_shutdown_and_detects_already_stopped(settings):
     vm, stub = make(settings, running=True)
     assert await vm.stop_vm() is True

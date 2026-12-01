@@ -32,8 +32,9 @@ const STEP_HINTS = {
   reverting_snapshot: 'Restoring the clean snapshot.',
   starting_vm: 'Booting the isolated Windows guest.',
   waiting_for_tools: 'Waiting for the VMware Tools handshake.',
-  staging_sample: 'Copying the uploaded sample to the guest desktop.',
-  dynamic_complete: 'The VM is running with the sample staged. The sample was not executed.',
+  staging_sample: 'Copying the uploaded sample to the guest desktop and verifying its hash.',
+  cleaning_up: 'Removing the staged sample and powering the VM off.',
+  dynamic_complete: 'The VM is powered off and the staged sample was removed. The sample was not executed.',
   reporting: 'Building the deterministic report, graph and recommendations.',
   completed: 'Results stored and available.',
 };
@@ -173,8 +174,8 @@ export default function ProgressPanel({ analysis }) {
 
         {analysis.mode !== 'static' ? (
           <p className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200/80">
-            This run restores and boots the VM, then stages the sample. It does not launch the sample,
-            collect telemetry, or provide a live browser console.
+            This run restores and boots the VM, stages and verifies the sample, then removes it and powers
+            the VM off. It does not launch the sample, collect telemetry, or provide a live browser console.
           </p>
         ) : null}
 

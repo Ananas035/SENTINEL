@@ -16,6 +16,10 @@ What the controller can do:
   retrying a few times because the guest can need a moment after VMware Tools start.
 - `hash_sample_in_guest`: read the staged file back from the guest (`copyFileFromGuestToHost`)
   and return its SHA-256, so the caller can compare it with the uploaded sample.
+- `remove_sample_from_guest`: delete the staged file from the guest (`deleteFileInGuest`) and
+  report whether it was there, so a run can leave nothing behind.
+- `stop_vm`: power the VM off, either gracefully or with a forced hard stop. The forced stop is
+  used after a failed reset or cleanup, when the guest can no longer be trusted.
 
 Also here: `config_problems` (what is missing in `.env`) and `tool_report` (one row per
 requirement, used by the startup `[OK]/[MISSING]` table).
@@ -273,10 +277,20 @@ class VmwareController:
             raise
         return "started"
 
-    async def stop_vm(self) -> bool:
-        """Gracefully power off the VM. Return False if it was already stopped."""
+    async def stop_vm(self, force: bool = False) -> bool:
+        """Power off the VM. Return False if it was already stopped.
+
+        `force=True` uses `vmrun stop ... hard`, which does not wait for the guest to shut down.
+        It is used when the guest cannot be trusted (a failed reset or cleanup), so it is not
+        left running with a staged sample.
+        """
         if not await self._is_running():
             return False
+        if force:
+            await self._vmrun("stop", self._s.win_vmx_path, "hard")
+            if await self._is_running():
+                raise VmwareError("the VM is still running after a hard power-off")
+            return True
         await self._vmrun("stop", self._s.win_vmx_path, "soft")
         attempts = max(1, self._s.command_timeout_seconds // _TOOLS_POLL_SECONDS)
         for attempt in range(attempts):
@@ -352,3 +366,41 @@ class VmwareController:
                 return hashlib.sha256(host_copy.read_bytes()).hexdigest()
             except OSError:
                 raise VmwareError("the sample copied back from the guest could not be read") from None
+
+    async def guest_file_exists(self, guest_path: str) -> bool:
+        """Whether the path exists in the guest. A plain "not found" is False, not an error.
+
+        Any other failure (VMware Tools not running, a refused login) is raised, so cleanup
+        cannot mistake an unreachable guest for an empty one.
+        """
+        try:
+            await self._vmrun(
+                "fileExistsInGuest",
+                self._s.win_vmx_path,
+                guest_path,
+                guest=True,
+                paths=(guest_path,),
+            )
+            return True
+        except VmwareError as exc:
+            text = str(exc).lower()
+            if any(marker in text for marker in ("not found", "does not exist", "no such file")):
+                return False
+            raise
+
+    async def remove_sample_from_guest(self, guest_path: str) -> bool:
+        """Delete the staged sample from the guest. Return False if it was already absent.
+
+        Raises VmwareError when the guest cannot be asked or the delete fails, so the caller
+        can report cleanup as failed instead of assuming the sample is gone.
+        """
+        if not await self.guest_file_exists(guest_path):
+            return False
+        await self._vmrun(
+            "deleteFileInGuest",
+            self._s.win_vmx_path,
+            guest_path,
+            guest=True,
+            paths=(guest_path,),
+        )
+        return True

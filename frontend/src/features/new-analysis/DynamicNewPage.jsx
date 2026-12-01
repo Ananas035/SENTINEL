@@ -1,6 +1,7 @@
 /**
  * Page to upload a sample for VM preparation. The backend restores and boots the isolated
- * Windows VM, then copies the sample into the guest without launching it.
+ * Windows VM, copies the sample into the guest, verifies it, then removes it and powers the
+ * VM off without launching it.
  */
 import { useState } from 'react';
 import { Activity, AlertTriangle, Monitor, Timer } from 'lucide-react';
@@ -16,7 +17,7 @@ export default function DynamicNewPage() {
     <NewAnalysisLayout
       icon={Activity}
       title="Dynamic analysis"
-      subtitle="Restore and boot the isolated Windows VM, then copy the sample to the guest desktop. The sample is not executed."
+      subtitle="Restore and boot the isolated Windows VM, stage and verify the sample, then power the VM off. The sample is not executed."
       file={file}
       onFile={setFile}
       uploading={uploading}
@@ -44,7 +45,7 @@ export default function DynamicNewPage() {
                 'Check the VM network and boot it',
                 'Wait for VMware Tools',
                 'Copy the uploaded sample to the guest desktop',
-                'Leave the VM running with the sample staged',
+                'Verify the sample hash, then remove it and power the VM off',
               ].map((s, i) => (
                 <li key={s} className="flex gap-3">
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-400/20 text-[11px] font-semibold text-sky-200">
@@ -62,7 +63,7 @@ export default function DynamicNewPage() {
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-300">
               The sample is not launched. Browser access through Guacamole/VNC and telemetry collection are not configured yet.
-              This run only prepares the VM and stages the sample.
+              This run only prepares the VM, stages and verifies the sample, then cleans up.
             </p>
           </Card>
         </>

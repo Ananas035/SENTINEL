@@ -1,6 +1,7 @@
 /**
- * Result page for VM preparation: the clean snapshot is restored, the guest is booted and the
- * sample is staged without execution. Live desktop access and telemetry are not implemented.
+ * Result page for VM preparation: the clean snapshot is restored, the guest is booted, the
+ * sample is staged and verified, then removed and the VM powered off, all without execution.
+ * Live desktop access and telemetry are not implemented.
  *
  * Opened by AnalysisResultView with the analysis object (prop: analysis), whose
  * dynamic_result field holds the backend's result. Layout, top to bottom: VerdictHeader, the

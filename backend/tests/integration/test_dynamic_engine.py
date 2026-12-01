@@ -81,6 +81,8 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
     assert stub.commands == [
         "revertToSnapshot", "list", "start", "checkToolsState",
         "copyFileFromHostToGuest", "fileExistsInGuest", "copyFileFromGuestToHost",
+        # cleanup: the staged file is found and deleted, then the VM is powered off
+        "fileExistsInGuest", "deleteFileInGuest", "list", "stop", "list",
     ]
     assert stub.calls[0][-2:] == [str(vmx), "clean-base"]
     copy = next(call for call in stub.calls if VmrunStub.command_of(call) == "copyFileFromHostToGuest")
@@ -91,15 +93,16 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
     r = doc["dynamic_result"]
     assert [s["name"] for s in r["steps"]] == [
         "restore_clean_snapshot", "network_check", "start_vm", "wait_for_vmware_tools",
-        "copy_sample_to_guest", "verify_sample_hash",
+        "copy_sample_to_guest", "verify_sample_hash", "cleanup",
     ]
     verify = next(s for s in r["steps"] if s["name"] == "verify_sample_hash")
     assert doc["sample_id"] in verify["detail"]
     assert r["dynamic_verdict"] == "inconclusive" and r["stop_reason"] == "not_executed"
-    assert r["cleanup_status"] == "not_cleaned" and r["coverage"]["required_gate_passed"] is False
+    assert r["cleanup_status"] == "clean" and r["coverage"]["required_gate_passed"] is False
     assert {g["name"] for g in r["coverage"]["gaps"]} >= {"sample_execution", "sysmon_telemetry"}
     assert r["findings"] == [] and r["sample_sha256"] == doc["sample_id"]
     assert r["environment"]["vm_name"] == "win10" and r["environment"]["guest_sample_path"] == guest_target
+    assert r["environment"]["vm_state"] == "stopped" and stub.running is False
     assert str(tmp_path) not in json.dumps(doc)  # no host path anywhere in the API response
     assert GUEST_PASSWORD not in json.dumps(doc)
 
@@ -123,12 +126,15 @@ def test_a_failing_step_fails_the_run_without_a_result(dynamic_client, vm):
     assert "copyFileFromHostToGuest" not in stub.commands  # nothing after the failed step
 
 
-def test_snapshot_restore_failure_stops_the_run_before_anything_else(dynamic_client, vm):
+def test_snapshot_restore_failure_quarantines_the_vm_before_anything_else(dynamic_client, vm):
     _, vmx = vm
-    stub = VmrunStub(str(vmx), fail_on={"revertToSnapshot": (1, "Error: The snapshot does not exist")})
+    stub = VmrunStub(str(vmx), running=True, fail_on={"revertToSnapshot": (1, "Error: The snapshot does not exist")})
     doc = finish(dynamic_client(stub))
     assert doc["status"] == "failed" and doc["error"].startswith("restore_clean_snapshot:")
-    assert stub.commands == ["revertToSnapshot"]
+    assert "quarantined" in doc["error"]
+    # the failed reset is followed by a forced power-off, and nothing is copied
+    assert stub.commands == ["revertToSnapshot", "list", "stop", "list"]
+    assert stub.running is False and "copyFileFromHostToGuest" not in stub.commands
 
 
 def test_copy_failure_after_retries_fails_the_run(dynamic_client, vm):
@@ -144,7 +150,8 @@ def test_copy_is_reported_failed_if_guest_verification_fails(dynamic_client, vm)
     stub = VmrunStub(str(vmx), fail_on={"fileExistsInGuest": (1, "Error: file not found")})
     doc = finish(dynamic_client(stub))
     assert doc["status"] == "failed" and doc["error"].startswith("copy_sample_to_guest:")
-    assert stub.commands.count("fileExistsInGuest") == 5
+    # five copy attempts, then one cleanup check that also reports "not found"
+    assert stub.commands.count("fileExistsInGuest") == 6
 
 
 def test_guest_hash_mismatch_fails_the_run_without_a_result(dynamic_client, vm):
@@ -157,11 +164,50 @@ def test_guest_hash_mismatch_fails_the_run_without_a_result(dynamic_client, vm):
     assert "copyFileFromGuestToHost" in stub.commands
 
 
+def test_a_failed_reset_quarantines_the_vm_until_stop_vm_clears_it(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(
+        str(vmx), running=True,
+        fail_on={"revertToSnapshot": ([1, 0], "Error: The snapshot is locked")},
+    )
+    client = dynamic_client(stub)
+    first = finish(client)
+    assert first["status"] == "failed" and "quarantined" in first["error"]
+
+    calls_before = len(stub.calls)
+    second = finish(client)
+    assert second["status"] == "failed" and second["error"].startswith("vm_quarantined")
+    assert len(stub.calls) == calls_before  # a quarantined VM is not touched
+
+    response = client.post(f"/api/analyses/{second['analysis_id']}/stop-vm")
+    assert response.status_code == 200
+    assert stub.running is False
+
+    third = finish(client)
+    assert third["status"] == "completed"
+    assert third["dynamic_result"]["cleanup_status"] == "clean"
+
+
+def test_failed_cleanup_is_reported_and_quarantines_the_vm(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx), fail_on={"deleteFileInGuest": (1, "Error: access denied")})
+    client = dynamic_client(stub)
+    doc = finish(client)
+    assert doc["status"] == "completed"  # the staging itself worked
+    result = doc["dynamic_result"]
+    assert result["cleanup_status"] == "cleanup_failed"
+    assert result["environment"]["vm_state"] == "unknown"
+
+    refused = finish(client)
+    assert refused["status"] == "failed" and refused["error"].startswith("vm_quarantined")
+
+
 def test_stop_vm_endpoint_gracefully_stops_the_sandbox(dynamic_client, vm):
     _, vmx = vm
     stub = VmrunStub(str(vmx))
     client = dynamic_client(stub)
     doc = finish(client)
+    stub.running = True  # simulate a VM left running (cleanup skipped, or started by hand)
 
     response = client.post(f"/api/analyses/{doc['analysis_id']}/stop-vm")
 
@@ -176,7 +222,8 @@ def test_nat_adapter_is_refused_and_the_vm_is_powered_off(dynamic_client, vm):
     stub = VmrunStub(str(vmx))
     doc = finish(dynamic_client(stub))
     assert doc["status"] == "failed" and "network_not_isolated" in doc["error"]
-    assert stub.commands == ["revertToSnapshot", "stop"]  # never started, never copied
+    # never started, never copied; the network check and the emergency cleanup power it off
+    assert stub.commands == ["revertToSnapshot", "stop", "fileExistsInGuest", "list"]
 
 
 def test_incomplete_settings_fail_with_the_names_of_the_missing_ones(dynamic_client, vm):
@@ -198,10 +245,7 @@ def test_two_runs_never_use_the_vm_at_the_same_time(dynamic_client, vm):
     one_run = [
         "revertToSnapshot", "list", "start", "checkToolsState",
         "copyFileFromHostToGuest", "fileExistsInGuest", "copyFileFromGuestToHost",
+        "fileExistsInGuest", "deleteFileInGuest", "list", "stop", "list",
     ]
-    # the second run restores the snapshot (the stub keeps the VM running, so it skips start)
-    assert stub.commands[:len(one_run)] == one_run
-    assert stub.commands[len(one_run):] == [
-        "revertToSnapshot", "list", "checkToolsState",
-        "copyFileFromHostToGuest", "fileExistsInGuest", "copyFileFromGuestToHost",
-    ]
+    # cleanup powers the VM off, so the second run starts it again; neither run overlaps the other
+    assert stub.commands == one_run + one_run

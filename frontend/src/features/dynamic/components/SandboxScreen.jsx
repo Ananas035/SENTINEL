@@ -24,8 +24,9 @@ export default function SandboxScreen({ result }) {
           <MonitorPlay className="mx-auto h-10 w-10 text-slate-500" />
           <p className="mt-3 text-sm font-medium text-slate-200">VM desktop unavailable in browser</p>
           <p className="mt-1 text-xs leading-relaxed text-slate-400">
-            This run restores and boots the VM, then stages the sample without launching it.
-            Guacamole/VNC access and telemetry collection are not configured yet.
+            This run restores and boots the VM, stages and verifies the sample, then removes it and
+            powers the VM off without launching it. Guacamole/VNC access and telemetry collection are
+            not configured yet.
           </p>
           {result.environment?.guest_sample_path ? (
             <p className="mt-3 break-all rounded-lg bg-slate-950/60 px-3 py-2 text-left font-mono text-[11px] text-slate-300">

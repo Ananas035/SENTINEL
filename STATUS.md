@@ -46,16 +46,17 @@ ELF · PDF · Office · `static-fast`/`static-heavy` queues · VirusTotal (opt-i
 ### Implemented: VM preparation only 🟡
 | Component | State |
 |---|---|
-| `vmrun` controller: restore clean snapshot, start VM (skipped if already running), wait for VMware Tools, copy sample into the guest | 🟡 tested against a **stand-in for `vmrun`**, never against real VMware |
+| `vmrun` controller: restore clean snapshot, start VM (skipped if already running), wait for VMware Tools, copy sample into the guest, read it back, delete it, power the VM off | 🟡 tested against a **stand-in for `vmrun`**, never against real VMware |
 | Network check: refuses NAT/bridged adapters (and VMnet0/VMnet8) read from the `.vmx`; powers the VM off when refused | 🟡 reads the adapter type only; does not prove isolation |
 | One dynamic run at a time (lock); every run starts by restoring the snapshot | ✅ tested (the test fails if the lock is removed) |
 | Settings only from `.env` (`VMWARE_*`); startup `[OK]/[MISSING]` table for the VM; incomplete settings fail the run with `dynamic_not_configured` | ✅ |
-| Stored result `dynamic-0.1`: steps with times, environment, coverage gaps, verdict always `inconclusive`, `cleanup_status: not_cleaned` | ✅ the result page tolerates this sparse shape by reading (not yet viewed in a browser) |
+| Stored result `dynamic-0.1`: steps with times, environment, coverage gaps, verdict always `inconclusive`, `cleanup_status: clean` (or `cleanup_failed`) | ✅ the result page tolerates this sparse shape by reading (not yet viewed in a browser) |
 | Guest hash check: the staged copy is read back and its SHA-256 compared with the uploaded sample; a mismatch fails the run before execution | ✅ tested with the `vmrun` stand-in |
+| Cleanup and quarantine: a successful run deletes the staged sample and powers the VM off; a failed step gets a best-effort delete and hard stop, and a failed reset or cleanup quarantines the VM so later runs refuse with `vm_quarantined` until the stop-VM action recovers it | ✅ tested with the `vmrun` stand-in; quarantine is in memory, so a backend restart clears it (the VM is still force-stopped) |
 | Errors and results contain no guest password and no host path | ✅ tested |
 
 ### Not implemented yet ⬜
-Executing the sample, Sysmon/EVTX export and parsing, process tree, REMnux/PCAP/Suricata, verdict policy, coverage gate, stopping/cleaning the VM after a run. Replaces the prototype's `dynamic.service.js` (which has a `sampleGuestPath` ReferenceError).
+Executing the sample, Sysmon/EVTX export and parsing, process tree, REMnux/PCAP/Suricata, verdict policy, coverage gate, and persistent quarantine across a backend restart. Replaces the prototype's `dynamic.service.js` (which has a `sampleGuestPath` ReferenceError).
 
 ## Phase 4 — Reporting ⬜
 Report generation (local Ollama LLM narrates only; detection stays deterministic, no ML).
@@ -70,8 +71,8 @@ Celery/Redis queues, WebSocket live telemetry, Guacamole console.
 4. Phase 3 continued: Sysmon + execution + telemetry.
 
 ## Known limitations
-- The dynamic VM steps have never run against real VMware; the exact `vmrun` behaviour (restore of a powered-off snapshot, `start`, `checkToolsState`, `copyFileFromHostToGuest` into an existing guest folder) is taken from VMware's documentation.
-- The VM is left running with the sample inside after a run; the next run restores the snapshot first.
+- The dynamic VM steps have never run against real VMware; the exact `vmrun` behaviour (restore of a powered-off snapshot, `start`, `checkToolsState`, `copyFileFromHostToGuest` into an existing guest folder) is taken from VMware's documentation. The guest login, VMware Tools readiness, the guest account's privileges, and that the clean snapshot is powered off are not verified on the configured VM; `NEXT_STEPS.md` marks the VM setup and real-VM verification as PARTIAL/BLOCKED.
+- Cleanup deletes the staged sample and powers the VM off, but it cannot prove the guest is otherwise unchanged. If cleanup or a reset fails, the VM is hard-stopped and quarantined in memory; a backend restart clears the flag, so an operator must still confirm the guest state after any failed run.
 - Backend tests run on `mongomock`; run against a real MongoDB before relying on it.
 - Real-DIE tests are skipped wherever `diec` is not installed (DIE could not be downloaded in the dev sandbox, so it is the one tool never run for real); real-capa tests are skipped without capa + a rules folder.
 - capa runs inside the same job as everything else, so a large binary delays the whole result (up to `STATIC_CAPA_TIMEOUT_SECONDS`); the separate `static-heavy` queue arrives with Celery.

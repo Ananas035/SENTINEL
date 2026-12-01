@@ -7,7 +7,8 @@ Routes (all under /api/analyses, all require a signed-in user):
 - GET ""                   list the current user's runs, newest first (limit 1 to 200).
 - GET "/{analysis_id}"     one run with its status, stage and results.
 - GET "/{analysis_id}/report"  the generated report for that run.
-- POST "/{analysis_id}/stop-vm"  gracefully stop the VM for a completed/failed dynamic run.
+- POST "/{analysis_id}/stop-vm"  power off the VM for a completed/failed dynamic run and
+                           clear a quarantine (force-stopping the VM when one is set).
 
 These functions are thin: they pass the request to `AnalysisService`, which does the
 validation, storage and ownership checks. A user can only see their own runs; the owner id

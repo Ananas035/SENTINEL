@@ -65,8 +65,8 @@ verdicts from the remaining evidence are still shown). That is intentional; noth
 
 ## 3b. Dynamic analysis VM (VMware)
 Today a dynamic run does exactly this: **restore the clean snapshot, start the Windows VM, copy the sample into it,
-and verify the copy's SHA-256**. The sample is not executed and nothing is observed yet (that comes with
-Sysmon/telemetry), so the result is always `inconclusive` and says so.
+verify the copy's SHA-256, delete the sample, and power the VM off**. The sample is not executed and nothing is
+observed yet (that comes with Sysmon/telemetry), so the result is always `inconclusive` and says so.
 
 One-time VM preparation, by hand:
 1. Create the Windows VM in VMware Workstation and install **VMware Tools** in it.
@@ -82,14 +82,17 @@ One-time VM preparation, by hand:
 
 What each run does: restore the snapshot, check the adapter type in the `.vmx`, start the VM (unless the restored snapshot is
 already running), wait for VMware Tools, copy the sample directly to the guest user's Desktop, verify the file exists in the
-guest, and read it back to compare its SHA-256 with the uploaded sample.
+guest, read it back to compare its SHA-256 with the uploaded sample, then delete the staged sample and power the VM off.
 The guest filename is `SENTINEL-sample` with the uploaded extension preserved (for example, `SENTINEL-sample.exe`).
-Only one dynamic run uses the VM at a time. The VM is **left running with the sample in it** so you can look
-at it; the next run restores the clean snapshot first.
+Only one dynamic run uses the VM at a time. If the snapshot reset or the cleanup fails, the VM is hard-powered-off and
+quarantined; later runs refuse with `vm_quarantined` until the stop-VM action force-stops the VM (removing the known
+sample when the guest is reachable) and clears the flag. The next run still restores the clean snapshot first. Quarantine
+is held in memory, so a backend restart clears it even though the VM is still stopped.
 
 Know the limits: the guest password is passed to `vmrun` as a command-line argument (visible to other local users in the process list,
 so use a dedicated throwaway guest account); the network check reads only the adapter type and does not prove isolation;
-the file's existence is checked in the guest and its SHA-256 is compared by reading the copy back. This was tested against a stand-in for `vmrun`, not real VMware.
+the file's existence is checked in the guest and its SHA-256 is compared by reading the copy back; deleting the staged sample
+does not prove the guest is otherwise unchanged. This was tested against a stand-in for `vmrun`, not real VMware.
 
 ## 4. Frontend
 ```

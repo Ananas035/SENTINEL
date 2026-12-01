@@ -10,8 +10,10 @@ argument list, including the guest login flags) and answers each vmrun command f
 - `checkToolsState` returns the values of `tools` one by one (the last one repeats).
 - `fail_on` maps a command name to (exit code, output) to make that command fail.
 - `delay` makes every call take that many seconds, so tests can make two runs really overlap.
-- `copyFileFromHostToGuest` remembers the bytes it was given; `copyFileFromGuestToHost` writes
-  them to the host path (or `guest_file_bytes` when set), so the hash check can be tested.
+- `copyFileFromHostToGuest` remembers the bytes it was given and records the guest path;
+  `fileExistsInGuest` and `deleteFileInGuest` act on that record (a missing file is a normal
+  "not found" failure), and `copyFileFromGuestToHost` writes the bytes back to the host path (or
+  `guest_file_bytes` when set), so the hash and cleanup checks can be tested.
 
 Nothing here proves the real vmrun behaves this way; see STATUS.md.
 """
@@ -41,6 +43,7 @@ class VmrunStub:
         self.delay = delay
         self.guest_file_bytes = guest_file_bytes
         self.copied_bytes: bytes | None = None
+        self.guest_files: set[str] = set()
         self.calls: list[list[str]] = []
 
     @property
@@ -72,6 +75,14 @@ class VmrunStub:
                 self.copied_bytes = Path(argv[-2]).read_bytes()
             except OSError:
                 self.copied_bytes = None
+            self.guest_files.add(argv[-1])  # the copy command itself succeeded
+        if command == "fileExistsInGuest":
+            if argv[-1] not in self.guest_files:
+                return VmrunResult(1, "Error: The file was not found in the guest")
+        if command == "deleteFileInGuest":
+            if argv[-1] not in self.guest_files:
+                return VmrunResult(1, "Error: The file was not found in the guest")
+            self.guest_files.remove(argv[-1])
         if command == "copyFileFromGuestToHost":
             data = self.guest_file_bytes if self.guest_file_bytes is not None else (self.copied_bytes or b"")
             Path(argv[-1]).write_bytes(data)
