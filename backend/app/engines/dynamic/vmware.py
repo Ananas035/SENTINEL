@@ -14,6 +14,8 @@ What the controller can do:
   needs them).
 - `copy_sample_to_guest`: copy one file from the host into the guest (`copyFileFromHostToGuest`),
   retrying a few times because the guest can need a moment after VMware Tools start.
+- `hash_sample_in_guest`: read the staged file back from the guest (`copyFileFromGuestToHost`)
+  and return its SHA-256, so the caller can compare it with the uploaded sample.
 
 Also here: `config_problems` (what is missing in `.env`) and `tool_report` (one row per
 requirement, used by the startup `[OK]/[MISSING]` table).
@@ -40,6 +42,7 @@ stand-in for `vmrun`. It has not been run against real VMware yet.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import re
 import subprocess
@@ -327,3 +330,25 @@ class VmwareController:
                 if attempt < _COPY_ATTEMPTS - 1:
                     await self._sleep(_COPY_RETRY_SECONDS)
         raise VmwareError(f"{last} (after {_COPY_ATTEMPTS} attempts)")
+
+    async def hash_sample_in_guest(self, guest_path: str) -> str:
+        """Return the SHA-256 of the staged file as it exists in the guest.
+
+        The file is copied back to a host temporary file and hashed there, then the temporary
+        file is removed. This checks the bytes actually present in the guest without running
+        anything inside it. The caller compares the result with the uploaded sample's hash.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            host_copy = Path(tmp) / "guest-sample.bin"
+            await self._vmrun(
+                "copyFileFromGuestToHost",
+                self._s.win_vmx_path,
+                guest_path,
+                str(host_copy),
+                guest=True,
+                paths=(guest_path, str(host_copy)),
+            )
+            try:
+                return hashlib.sha256(host_copy.read_bytes()).hexdigest()
+            except OSError:
+                raise VmwareError("the sample copied back from the guest could not be read") from None

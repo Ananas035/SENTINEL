@@ -10,6 +10,8 @@ argument list, including the guest login flags) and answers each vmrun command f
 - `checkToolsState` returns the values of `tools` one by one (the last one repeats).
 - `fail_on` maps a command name to (exit code, output) to make that command fail.
 - `delay` makes every call take that many seconds, so tests can make two runs really overlap.
+- `copyFileFromHostToGuest` remembers the bytes it was given; `copyFileFromGuestToHost` writes
+  them to the host path (or `guest_file_bytes` when set), so the hash check can be tested.
 
 Nothing here proves the real vmrun behaves this way; see STATUS.md.
 """
@@ -17,17 +19,28 @@ Nothing here proves the real vmrun behaves this way; see STATUS.md.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from app.engines.dynamic.vmware import VmrunResult
 
 
 class VmrunStub:
-    def __init__(self, vmx_path: str, tools=("running",), running: bool = False, fail_on=None, delay: float = 0) -> None:
+    def __init__(
+        self,
+        vmx_path: str,
+        tools=("running",),
+        running: bool = False,
+        fail_on=None,
+        delay: float = 0,
+        guest_file_bytes: bytes | None = None,
+    ) -> None:
         self.vmx_path = vmx_path
         self.tools = list(tools)
         self.running = running
         self.fail_on = dict(fail_on or {})
         self.delay = delay
+        self.guest_file_bytes = guest_file_bytes
+        self.copied_bytes: bytes | None = None
         self.calls: list[list[str]] = []
 
     @property
@@ -54,6 +67,14 @@ class VmrunStub:
             self.running = True
         if command == "stop":
             self.running = False
+        if command == "copyFileFromHostToGuest":
+            try:
+                self.copied_bytes = Path(argv[-2]).read_bytes()
+            except OSError:
+                self.copied_bytes = None
+        if command == "copyFileFromGuestToHost":
+            data = self.guest_file_bytes if self.guest_file_bytes is not None else (self.copied_bytes or b"")
+            Path(argv[-1]).write_bytes(data)
         if command == "checkToolsState":
             return VmrunResult(0, self.tools.pop(0) if len(self.tools) > 1 else self.tools[0])
         return VmrunResult(0, "")

@@ -16,8 +16,10 @@ Covered:
 No VMware is used, so none of this proves the real vmrun behaves the same way.
 """
 
+import hashlib
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -266,6 +268,33 @@ async def test_copy_gives_up_after_five_attempts_without_leaking(settings, tmp_p
     assert stub.commands.count("copyFileFromHostToGuest") == 5
     assert "after 5 attempts" in str(exc.value)
     assert PASSWORD not in str(exc.value) and str(tmp_path) not in str(exc.value)
+
+
+async def test_hash_sample_in_guest_reads_the_copy_back_and_hashes_it(settings):
+    content = b"staged sample bytes"
+    expected = hashlib.sha256(content).hexdigest()
+    vm, stub = make(settings, guest_file_bytes=content)
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+
+    assert await vm.hash_sample_in_guest(guest_path) == expected
+    assert stub.commands == ["copyFileFromGuestToHost"]
+    assert stub.calls[0][3:8] == [
+        "-gu", "analyst", "-gp", PASSWORD, "copyFileFromGuestToHost",
+    ]
+    assert stub.calls[0][8:10] == [settings.win_vmx_path, guest_path]
+    assert not Path(stub.calls[0][-1]).exists()  # the host temp file is removed
+
+
+async def test_hash_sample_in_guest_reports_a_failed_copy_without_leaking(settings):
+    vm, _ = make(
+        settings,
+        fail_on={"copyFileFromGuestToHost": (1, f"Error: {PASSWORD} C:\\Users\\analyst\\Desktop\\x.exe")},
+    )
+    with pytest.raises(VmwareError) as exc:
+        await vm.hash_sample_in_guest("C:\\Users\\analyst\\Desktop\\x.exe")
+    message = str(exc.value)
+    assert message.startswith("vmrun copyFileFromGuestToHost failed")
+    assert PASSWORD not in message and "C:\\Users" not in message
 
 
 async def test_stop_vm_uses_graceful_shutdown_and_detects_already_stopped(settings):

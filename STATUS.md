@@ -51,10 +51,11 @@ ELF · PDF · Office · `static-fast`/`static-heavy` queues · VirusTotal (opt-i
 | One dynamic run at a time (lock); every run starts by restoring the snapshot | ✅ tested (the test fails if the lock is removed) |
 | Settings only from `.env` (`VMWARE_*`); startup `[OK]/[MISSING]` table for the VM; incomplete settings fail the run with `dynamic_not_configured` | ✅ |
 | Stored result `dynamic-0.1`: steps with times, environment, coverage gaps, verdict always `inconclusive`, `cleanup_status: not_cleaned` | ✅ the result page tolerates this sparse shape by reading (not yet viewed in a browser) |
+| Guest hash check: the staged copy is read back and its SHA-256 compared with the uploaded sample; a mismatch fails the run before execution | ✅ tested with the `vmrun` stand-in |
 | Errors and results contain no guest password and no host path | ✅ tested |
 
 ### Not implemented yet ⬜
-Executing the sample, Sysmon/EVTX export and parsing, process tree, REMnux/PCAP/Suricata, verdict policy, coverage gate, stopping/cleaning the VM after a run, hash check of the copy inside the guest. Replaces the prototype's `dynamic.service.js` (which has a `sampleGuestPath` ReferenceError).
+Executing the sample, Sysmon/EVTX export and parsing, process tree, REMnux/PCAP/Suricata, verdict policy, coverage gate, stopping/cleaning the VM after a run. Replaces the prototype's `dynamic.service.js` (which has a `sampleGuestPath` ReferenceError).
 
 ## Phase 4 — Reporting ⬜
 Report generation (local Ollama LLM narrates only; detection stays deterministic, no ML).

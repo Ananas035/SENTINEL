@@ -2,7 +2,8 @@
 
 Each test uploads a PE in dynamic mode and waits for the run to finish. Covered:
   - Success: the run completes; vmrun restores the snapshot, starts the VM, waits for Tools,
-    copies the sample using its sanitized uploaded name, and verifies it exists in the guest.
+    copies the sample using its sanitized uploaded name, verifies it exists in the guest, and
+    reads it back to compare its SHA-256 with the uploaded sample.
   - A VM that is already running (snapshot taken powered on) is not started again.
   - Any failing step fails the run with the step name in the error, no stored result, and no
     password or host path in the error.
@@ -79,7 +80,7 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
 
     assert stub.commands == [
         "revertToSnapshot", "list", "start", "checkToolsState",
-        "copyFileFromHostToGuest", "fileExistsInGuest",
+        "copyFileFromHostToGuest", "fileExistsInGuest", "copyFileFromGuestToHost",
     ]
     assert stub.calls[0][-2:] == [str(vmx), "clean-base"]
     copy = next(call for call in stub.calls if VmrunStub.command_of(call) == "copyFileFromHostToGuest")
@@ -89,8 +90,11 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
 
     r = doc["dynamic_result"]
     assert [s["name"] for s in r["steps"]] == [
-        "restore_clean_snapshot", "network_check", "start_vm", "wait_for_vmware_tools", "copy_sample_to_guest",
+        "restore_clean_snapshot", "network_check", "start_vm", "wait_for_vmware_tools",
+        "copy_sample_to_guest", "verify_sample_hash",
     ]
+    verify = next(s for s in r["steps"] if s["name"] == "verify_sample_hash")
+    assert doc["sample_id"] in verify["detail"]
     assert r["dynamic_verdict"] == "inconclusive" and r["stop_reason"] == "not_executed"
     assert r["cleanup_status"] == "not_cleaned" and r["coverage"]["required_gate_passed"] is False
     assert {g["name"] for g in r["coverage"]["gaps"]} >= {"sample_execution", "sysmon_telemetry"}
@@ -143,6 +147,16 @@ def test_copy_is_reported_failed_if_guest_verification_fails(dynamic_client, vm)
     assert stub.commands.count("fileExistsInGuest") == 5
 
 
+def test_guest_hash_mismatch_fails_the_run_without_a_result(dynamic_client, vm):
+    _, vmx = vm
+    stub = VmrunStub(str(vmx), guest_file_bytes=b"a different file")
+    doc = finish(dynamic_client(stub))
+    assert doc["status"] == "failed" and doc["dynamic_result"] is None
+    assert doc["error"].startswith("verify_sample_hash:")
+    assert "guest_hash_mismatch" in doc["error"]
+    assert "copyFileFromGuestToHost" in stub.commands
+
+
 def test_stop_vm_endpoint_gracefully_stops_the_sandbox(dynamic_client, vm):
     _, vmx = vm
     stub = VmrunStub(str(vmx))
@@ -183,11 +197,11 @@ def test_two_runs_never_use_the_vm_at_the_same_time(dynamic_client, vm):
         wait_for(client, analysis_id, lambda d: d["status"] in ("completed", "failed"), timeout=10)
     one_run = [
         "revertToSnapshot", "list", "start", "checkToolsState",
-        "copyFileFromHostToGuest", "fileExistsInGuest",
+        "copyFileFromHostToGuest", "fileExistsInGuest", "copyFileFromGuestToHost",
     ]
     # the second run restores the snapshot (the stub keeps the VM running, so it skips start)
     assert stub.commands[:len(one_run)] == one_run
     assert stub.commands[len(one_run):] == [
         "revertToSnapshot", "list", "checkToolsState",
-        "copyFileFromHostToGuest", "fileExistsInGuest",
+        "copyFileFromHostToGuest", "fileExistsInGuest", "copyFileFromGuestToHost",
     ]

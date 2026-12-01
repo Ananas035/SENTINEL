@@ -12,11 +12,15 @@ For each run it does these steps, in order, and records each one with its time:
   6. Copy the stored sample into the guest, onto the Desktop of VMWARE_GUEST_USER unless
      VMWARE_GUEST_SAMPLE_DIR names another folder. It is named `SENTINEL-sample` with the
      uploaded file's extension preserved (stage `staging_sample`).
-  7. Save a `DynamicResult` (see schemas/dynamic.py) and move to stage `dynamic_complete`.
+  7. Read the staged file back from the guest and compare its SHA-256 with the uploaded
+     sample; a mismatch fails the run before anything is executed (stage `staging_sample`).
+  8. Save a `DynamicResult` (see schemas/dynamic.py) and move to stage `dynamic_complete`.
 
 Rules it enforces:
   - One run at a time uses the VM (a lock). A second dynamic run waits for the first.
   - Every run starts by restoring the clean snapshot, so a previous run's state never carries over.
+  - The staged copy is hashed and compared with the uploaded sample before any execution;
+    a mismatch fails the run and stores no result.
   - The sample is not executed and nothing is observed yet. The result says so: verdict
     `inconclusive`, coverage lists the gaps, and no behaviour is invented.
   - After the run the VM is left running with the sample inside (`cleanup_status: not_cleaned`)
@@ -26,8 +30,9 @@ Rules it enforces:
   - If the settings are incomplete the run fails with `dynamic_not_configured` and names them.
 
 Called by the job pipeline (app/jobs/pipeline.py) for runs whose mode is "dynamic".
-Limits: never run against real VMware yet; the guest file-existence check and copy are tested
-only with a vmrun stand-in, and the file's contents are not hash-checked inside the guest.
+Limits: never run against real VMware yet; the copy, file-existence check and hash check are
+tested only with a vmrun stand-in. The hash is computed on the host from the copy read back
+from the guest; no hash utility is run inside the guest.
 """
 
 from __future__ import annotations
@@ -85,6 +90,7 @@ class DynamicEngine:
         if not sample.is_file():
             raise VmwareError("sample_missing: the stored sample file was not found")
         guest_path = f"{self._s.sample_dir}\\{_guest_sample_filename(analysis)}"
+        expected_sha256 = analysis["sample_id"]
 
         steps: list[DynamicStep] = []
 
@@ -104,6 +110,15 @@ class DynamicEngine:
                 )
             )
 
+        async def verify_hash() -> str:
+            actual = await self._vm.hash_sample_in_guest(guest_path)
+            if actual != expected_sha256:
+                raise VmwareError(
+                    "guest_hash_mismatch: the file in the VM does not match the uploaded sample "
+                    f"(expected {expected_sha256[:12]}..., got {actual[:12]}...)"
+                )
+            return f"SHA-256 verified in the guest: {actual}"
+
         async with self._lock:
             await step(
                 "reverting_snapshot", "restore_clean_snapshot", self._vm.revert_to_clean_snapshot(),
@@ -116,6 +131,7 @@ class DynamicEngine:
                 "staging_sample", "copy_sample_to_guest", self._vm.copy_sample_to_guest(sample, guest_path),
                 f"copied and verified at {guest_path}",
             )
+            await step("staging_sample", "verify_sample_hash", verify_hash())
 
         result = DynamicResult(
             analysis_id=analysis_id,
@@ -139,7 +155,7 @@ class DynamicEngine:
                 limitations=[
                     {
                         "name": "guest_copy",
-                        "text": "file existence was checked inside the guest; its contents were not hash-checked",
+                        "text": "the SHA-256 of the copy read back from the guest was compared with the uploaded sample before any execution",
                     },
                     {
                         "name": "network_check",

@@ -7,8 +7,8 @@ field names below (`dynamic_verdict`, `verdict_reasons`, `stop_reason`, `process
 
 What this version records:
 - `steps`: each successful VM step (restore snapshot, network check, start, wait for VMware
-  Tools, copy sample) with its start and end time. A failed step produces no result; the run
-  is marked failed with the step name in its error.
+  Tools, copy sample, verify the sample's SHA-256) with its start and end time. A failed step
+  produces no result; the run is marked failed with the step name in its error.
 - `environment`: the guest OS, the VM's file name without its folder, the snapshot name and the
   path of the sample inside the guest. No host file system path is ever stored.
 - `dynamic_verdict` is always `inconclusive` and `coverage` lists what was not done, because the
