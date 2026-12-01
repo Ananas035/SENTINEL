@@ -18,6 +18,7 @@ from app.engines.dynamic.engine import DynamicEngine
 from app.engines.dynamic.vmware import tool_report as vmware_tool_report
 from app.engines.static.engine import StaticEngine, tool_report
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.dynamic_event_repository import DynamicEventRepository
 from app.repositories.dynamic_vm_repository import DynamicVmRepository
 from app.repositories.result_repository import ResultRepository
 from app.schemas.common import AnalysisMode
@@ -77,6 +78,7 @@ def build_engines(settings: Settings, db) -> dict[AnalysisMode, AnalysisEngine]:
     return {
         AnalysisMode.STATIC: StaticEngine(settings.static, ResultRepository(db), AnalysisRepository(db)),
         AnalysisMode.DYNAMIC: DynamicEngine(
-            settings.vmware, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db)
+            settings.vmware, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db),
+            events=DynamicEventRepository(db),
         ),
     }

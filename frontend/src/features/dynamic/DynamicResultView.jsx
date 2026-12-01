@@ -1,8 +1,8 @@
 /**
  * Result page for VM preparation: the clean snapshot is restored, the guest is booted, the
- * sample is staged and verified, left running for a manual inspection window, then removed and
- * the VM powered off, all without execution. Live desktop access and telemetry are not
- * implemented.
+ * sample is staged and verified, left running for a manual inspection window, optionally imports
+ * a reviewed Sysmon JSONL export the guest collector wrote, then removes the sample and powers
+ * the VM off. The sample is never executed by Sentinel. Live desktop access is not implemented.
  *
  * Opened by AnalysisResultView with the analysis object (prop: analysis), whose
  * dynamic_result field holds the backend's result. Layout, top to bottom: VerdictHeader, the
@@ -11,10 +11,11 @@
  * Selecting a process in the tree or on the timeline is shared between the two panes.
  *
  * Rules: the result and coverage come from the backend exactly as returned, and no detection
- * logic runs in the browser. This mode never shows or mixes in any static verdict.
- * The Report tab shows "No report" when the backend generated none.
+ * logic runs in the browser. Telemetry tabs are empty unless the backend imported an export; a
+ * missing import is shown as a coverage gap, not as "nothing happened". This mode never shows or
+ * mixes in any static verdict. The Report tab shows "No report" when the backend generated none.
  *
- * Known limit: execution, telemetry collection and Guacamole/VNC access are not implemented.
+ * Known limit: controlled execution and Guacamole/VNC access are not implemented.
  */
 import { useState, useCallback } from 'react';
 import { Braces, Crosshair, FileText, Files, GitBranch, ListChecks, Network, Radar, Sparkles } from 'lucide-react';

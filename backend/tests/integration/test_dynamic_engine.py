@@ -25,6 +25,7 @@ from app.main import create_app
 from app.engines.dynamic.engine import DynamicEngine
 from app.engines.dynamic.vmware import VmwareController
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.dynamic_event_repository import DynamicEventRepository
 from app.repositories.dynamic_vm_repository import DynamicVmRepository
 from app.repositories.result_repository import ResultRepository
 from app.schemas.common import AnalysisMode
@@ -63,6 +64,7 @@ def dynamic_client(make_client, db, vm):
         engine = DynamicEngine(
             s, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db),
             controller=VmwareController(s, runner=stub, sleep=no_sleep),
+            events=DynamicEventRepository(db),
         )
         client = make_client(engines={AnalysisMode.DYNAMIC: engine})
         client.post("/api/auth/register", json={"name": "A", "email": "a@example.com", "password": USER_PASSWORD})
@@ -185,6 +187,7 @@ def test_restart_during_inspection_quarantines_the_vm_until_recovery(settings, d
     engine1 = DynamicEngine(
         long_settings, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db),
         controller=VmwareController(long_settings, runner=stub1, sleep=no_sleep),
+        events=DynamicEventRepository(db),
     )
     first = TestClient(create_app(settings, db=db, engines={AnalysisMode.DYNAMIC: engine1}))
     first.__enter__()
@@ -202,6 +205,7 @@ def test_restart_during_inspection_quarantines_the_vm_until_recovery(settings, d
     engine2 = DynamicEngine(
         short_settings, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db),
         controller=VmwareController(short_settings, runner=stub2, sleep=no_sleep),
+        events=DynamicEventRepository(db),
     )
     second = TestClient(create_app(settings, db=db, engines={AnalysisMode.DYNAMIC: engine2}))
     second.__enter__()
@@ -375,3 +379,94 @@ def test_two_runs_never_use_the_vm_at_the_same_time(dynamic_client, vm):
     ]
     # cleanup powers the VM off, so the second run starts it again; neither run overlaps the other
     assert stub.commands == one_run + one_run
+
+
+TELEMETRY_PATH = "C:\\telemetry\\sysmon.jsonl"
+TELEMETRY_EXPORT = "\n".join(
+    json.dumps(record)
+    for record in (
+        {
+            "EventID": 1, "UtcTime": "2026-01-01 10:00:00.000",
+            "ProcessGuid": "{SAMPLE}", "ProcessId": 100, "ParentProcessGuid": "{EXPLORER}",
+            "Image": "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe",
+            "CommandLine": "SENTINEL-sample.exe",
+        },
+        {
+            "EventID": 1, "UtcTime": "2026-01-01 10:00:01.000",
+            "ProcessGuid": "{CHILD}", "ProcessId": 101, "ParentProcessGuid": "{SAMPLE}",
+            "Image": "C:\\Windows\\System32\\cmd.exe", "CommandLine": "cmd.exe /c whoami",
+        },
+        {
+            "EventID": 3, "UtcTime": "2026-01-01 10:00:02.000",
+            "ProcessGuid": "{CHILD}", "Image": "C:\\Windows\\System32\\cmd.exe",
+            "Protocol": "tcp", "DestinationIp": "10.0.0.5", "DestinationPort": 443,
+        },
+    )
+).encode()
+
+
+def test_imports_a_configured_guest_telemetry_export(dynamic_client, vm, db):
+    settings, vmx = vm
+    configured = settings.model_copy(update={"guest_telemetry_path": TELEMETRY_PATH})
+    stub = VmrunStub(str(vmx), guest_file_content={TELEMETRY_PATH: TELEMETRY_EXPORT})
+    doc = finish(dynamic_client(stub, vmware_settings=configured))
+
+    assert doc["status"] == "completed" and doc["error"] is None
+    result = doc["dynamic_result"]
+    assert result["cleanup_status"] == "clean" and result["dynamic_verdict"] == "inconclusive"
+
+    status = result["telemetry"]
+    assert status["status"] == "collected" and status["event_count"] == 3
+    assert status["categories"] == {"process": 2, "network": 1}
+    assert status["source"] == TELEMETRY_PATH
+
+    assert [step["name"] for step in result["steps"]] == [
+        "restore_clean_snapshot", "network_check", "start_vm", "wait_for_vmware_tools",
+        "copy_sample_to_guest", "verify_sample_hash", "inspection_window", "collect_telemetry",
+        "cleanup",
+    ]
+    # the sample hash read-back and the telemetry export are two separate guest reads
+    assert stub.commands.count("copyFileFromGuestToHost") == 2
+
+    tree = result["process_tree"]
+    assert [node["name"] for node in tree["nodes"]] == ["SENTINEL-sample.exe", "cmd.exe"]
+    assert tree["edges"] == [
+        {"from": "{SAMPLE}", "to": "{CHILD}", "relationship": "parent_of", "basis": "guid"}
+    ]
+    assert result["network_analysis"]["status"] == "collected"
+    assert result["network_analysis"]["connections"][0]["destination_ip"] == "10.0.0.5"
+    assert result["artifacts"] == {}
+
+    # the imported lineage is consumed by the existing evidence graph without translation
+    process_edges = {
+        (edge["from"], edge["to"], edge["relationship"]) for edge in doc["evidence_graph"]["edges"]
+    }
+    assert ("process:{SAMPLE}", "process:{CHILD}", "parent_of") in process_edges
+
+    source_names = {source["name"] for source in result["coverage"]["sources"]}
+    gap_names = {gap["name"] for gap in result["coverage"]["gaps"]}
+    assert "sysmon_telemetry" in source_names
+    assert {"sample_execution", "network_capture"} <= gap_names
+    assert "sysmon_telemetry" not in gap_names
+
+    stored = asyncio.run(DynamicEventRepository(db).count_for_analysis(doc["analysis_id"]))
+    assert stored == 3
+    assert str(vmx) not in json.dumps(doc) and GUEST_PASSWORD not in json.dumps(doc)
+
+
+def test_missing_telemetry_export_is_a_gap_and_does_not_fail_the_run(dynamic_client, vm, db):
+    settings, vmx = vm
+    configured = settings.model_copy(update={"guest_telemetry_path": TELEMETRY_PATH})
+    stub = VmrunStub(str(vmx), guest_missing={TELEMETRY_PATH})
+    doc = finish(dynamic_client(stub, vmware_settings=configured))
+
+    assert doc["status"] == "completed"
+    result = doc["dynamic_result"]
+    assert result["cleanup_status"] == "clean"
+    assert result["telemetry"]["status"] == "unavailable"
+    assert "could not be read" in (result["telemetry"]["note"] or "")
+    assert result["process_tree"]["nodes"] == []
+    assert result["network_analysis"]["status"] == "not_collected"
+    gap = next(g for g in result["coverage"]["gaps"] if g["name"] == "sysmon_telemetry")
+    assert "could not be read" in gap["status"]
+    assert asyncio.run(DynamicEventRepository(db).count_for_analysis(doc["analysis_id"])) == 0

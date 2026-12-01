@@ -17,17 +17,23 @@ For each run it does these steps, in order, and records each one with its time:
   8. Leave the VM running with the sample available for a manual inspection window, 10 minutes
      by default (`VMWARE_INSPECTION_SECONDS`). The stage is `inspection_window`; the run stays
      `running` and the window's start, expiry and remaining time are exposed by the API.
-  9. When the window expires, or the stop-VM action is used, remove the staged sample and power
+  9. If `VMWARE_GUEST_TELEMETRY_PATH` is set, read the reviewed collector's Sysmon JSONL export
+     back from the guest and import it: normalize, deduplicate, persist the raw records in
+     `dynamic_events`, and derive the process tree, connections, artifacts and coverage. A
+     missing or unreadable export is recorded as a coverage gap; it never fails the run and is
+     never reported as "nothing happened".
+ 10. When the window expires, or the stop-VM action is used, remove the staged sample and power
      the VM off (stage `cleaning_up`).
- 10. Save a `DynamicResult` (see schemas/dynamic.py) and move to stage `dynamic_complete`.
+ 11. Save a `DynamicResult` (see schemas/dynamic.py) and move to stage `dynamic_complete`.
 
 Rules it enforces:
   - One run at a time uses the VM (a lock). A second dynamic run waits for the first.
   - Every run starts by restoring the clean snapshot, so a previous run's state never carries over.
   - The staged copy is hashed and compared with the uploaded sample before any execution;
     a mismatch fails the run and stores no result.
-  - The sample is not executed and nothing is observed. The result says so: verdict
-    `inconclusive`, coverage lists the gaps, and no behaviour is invented.
+  - The sample is not executed and nothing is launched. The result says so: verdict
+    `inconclusive`, coverage lists the gaps, and no behaviour is invented. Telemetry is imported
+    only from an export the reviewed collector already wrote; it is never generated here.
   - The inspection window is persisted in MongoDB before it opens. A backend restart during the
     window (or during cleanup) is therefore detectable: the next startup force-stops the VM,
     quarantines it, and marks the interrupted run failed.
@@ -43,9 +49,9 @@ Rules it enforces:
 
 Called by the job pipeline (app/jobs/pipeline.py) for runs whose mode is "dynamic".
 Limits: never run against real VMware yet; the copy, file-existence check, hash check, inspection
-window and cleanup are tested only with a vmrun stand-in. The hash is computed on the host from
-the copy read back from the guest; no hash utility is run inside the guest. Quarantine is
-persisted, but the engine assumes one backend process owns the VM.
+window, telemetry import and cleanup are tested only with a vmrun stand-in and fixture exports.
+The hash is computed on the host from the copy read back from the guest; no hash utility is run
+inside the guest. Quarantine is persisted, but the engine assumes one backend process owns the VM.
 """
 
 from __future__ import annotations
@@ -57,8 +63,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from app.core.config import VmwareSettings
+from app.engines.dynamic import telemetry
 from app.engines.dynamic.vmware import VmwareController, VmwareError, config_problems
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.dynamic_event_repository import DynamicEventRepository
 from app.repositories.dynamic_vm_repository import DynamicVmRepository
 from app.repositories.result_repository import ResultRepository
 from app.schemas.dynamic import (
@@ -67,6 +75,7 @@ from app.schemas.dynamic import (
     DynamicInspection,
     DynamicResult,
     DynamicStep,
+    DynamicTelemetry,
 )
 from app.utils.filenames import safe_display_name
 
@@ -91,11 +100,13 @@ class DynamicEngine:
         analyses: AnalysisRepository,
         vm_state: DynamicVmRepository,
         controller: VmwareController | None = None,
+        events: DynamicEventRepository | None = None,
     ) -> None:
         self._s = settings
         self._results = results
         self._analyses = analyses
         self._vm_state = vm_state
+        self._events = events
         self._vm = controller or VmwareController(settings)
         self._lock = asyncio.Lock()  # one run at a time uses the VM
         # Set while this process owns an inspection window. The persisted state in vm_state is
@@ -123,6 +134,9 @@ class DynamicEngine:
 
         steps: list[DynamicStep] = []
         inspection: DynamicInspection | None = None
+        telemetry_bundle: telemetry.TelemetryBundle = telemetry.empty_bundle(
+            telemetry.STATUS_NOT_CONFIGURED
+        )
         cleanup_status = "not_cleaned"
         vm_state = "unknown"
 
@@ -196,6 +210,23 @@ class DynamicEngine:
                 await self._analyses.set_stage(analysis_id, "inspection_window")
                 end_reason = await self._wait_for_inspection(inspection_expires)
                 inspection_ended = datetime.now(UTC)
+                steps.append(
+                    DynamicStep(
+                        name="inspection_window",
+                        started_at=inspection_started,
+                        completed_at=inspection_ended,
+                        detail=(
+                            f"{self._s.inspection_seconds}s manual inspection window; "
+                            f"{'stopped early' if end_reason == 'manual_stop' else 'ended at expiry'}; "
+                            "the sample was not executed"
+                        ),
+                    )
+                )
+                # Import the collector's export while the VM (and its guest tools) are still up.
+                # A missing or unreadable export is a gap, never a failed run and never silence.
+                telemetry_bundle, telemetry_step = await self._collect_telemetry(analysis_id)
+                if telemetry_step is not None:
+                    steps.append(telemetry_step)
                 self._inspection_phase = "cleaning"
                 await self._vm_state.mark_cleaning(analysis_id)
                 await self._analyses.set_stage(analysis_id, "cleaning_up")
@@ -214,18 +245,6 @@ class DynamicEngine:
                     ended_at=inspection_ended,
                     planned_seconds=self._s.inspection_seconds,
                     ended_early=end_reason == "manual_stop",
-                )
-                steps.append(
-                    DynamicStep(
-                        name="inspection_window",
-                        started_at=inspection_started,
-                        completed_at=inspection_ended,
-                        detail=(
-                            f"{self._s.inspection_seconds}s manual inspection window; "
-                            f"{'stopped early' if end_reason == 'manual_stop' else 'ended at expiry'}; "
-                            "the sample was not executed"
-                        ),
-                    )
                 )
                 if cleanup_status == "clean":
                     steps.append(
@@ -257,12 +276,16 @@ class DynamicEngine:
                 "cleanup did not complete, so the VM is quarantined and the sample may still be present."
             )
 
+        sources, gaps = telemetry.coverage_entries(
+            telemetry_bundle.summary, sample_executed=False
+        )
         result = DynamicResult(
             analysis_id=analysis_id,
             sample_sha256=analysis["sample_id"],
             verdict_reasons=[reason],
             cleanup_status=cleanup_status,
             inspection=inspection,
+            telemetry=DynamicTelemetry(**telemetry_bundle.summary),
             environment=DynamicEnvironment(
                 vm_name=Path(self._s.win_vmx_path).stem,
                 snapshot=self._s.win_snapshot,
@@ -270,12 +293,12 @@ class DynamicEngine:
                 vm_state=vm_state,
             ),
             steps=steps,
+            process_tree=telemetry_bundle.process_tree,
+            network_analysis=telemetry_bundle.network_analysis,
+            artifacts=telemetry_bundle.artifacts,
             coverage=DynamicCoverage(
-                gaps=[
-                    {"name": "sample_execution", "status": "not implemented yet"},
-                    {"name": "sysmon_telemetry", "status": "not collected"},
-                    {"name": "network_capture", "status": "not collected"},
-                ],
+                sources=sources,
+                gaps=gaps,
                 limitations=[
                     {
                         "name": "guest_copy",
@@ -287,7 +310,11 @@ class DynamicEngine:
                     },
                     {
                         "name": "inspection_window",
-                        "text": "the sample was left on the guest desktop for manual inspection but was not executed, so no behaviour was observed",
+                        "text": "the sample was left on the guest desktop for manual inspection but was not executed by Sentinel; any imported events come from the collector's export, not from a launch performed here",
+                    },
+                    {
+                        "name": "telemetry",
+                        "text": "events are imported only from the reviewed collector's Sysmon JSONL export; the export contract is not verified against real Sysmon output, and a missing export is reported as a gap",
                     },
                     {
                         "name": "cleanup",
@@ -307,6 +334,7 @@ class DynamicEngine:
                 "sample_id": analysis["sample_id"],
                 "inspection_seconds": self._s.inspection_seconds,
                 "cleanup_status": cleanup_status,
+                "telemetry_status": telemetry_bundle.summary["status"],
             },
         )
 
@@ -321,6 +349,61 @@ class DynamicEngine:
             return "manual_stop"
         except TimeoutError:
             return "expired"
+
+    # ------------------------------------------------------------------------ telemetry import
+    async def _collect_telemetry(
+        self, analysis_id: str
+    ) -> tuple[telemetry.TelemetryBundle, DynamicStep | None]:
+        """Read and persist the guest telemetry export. Never raises; failures become gaps.
+
+        The export is produced by the reviewed guest collector, not by this engine. When no path
+        is configured this returns `not_configured` and adds no step. A missing file, an
+        oversized file, a parse problem or a database error downgrades the bundle to
+        `unavailable`, so the result never claims telemetry it did not store.
+        """
+        started = datetime.now(UTC)
+        guest_path = (self._s.guest_telemetry_path or "").strip()
+        if not guest_path:
+            return telemetry.empty_bundle(telemetry.STATUS_NOT_CONFIGURED), None
+        detail: str
+        try:
+            data = await self._vm.fetch_guest_telemetry(guest_path, self._s.telemetry_max_bytes)
+            bundle = telemetry.process_telemetry(
+                data.decode("utf-8", errors="replace"),
+                source=guest_path,
+                max_events=self._s.telemetry_max_events,
+            )
+            if bundle.events:
+                if self._events is None:
+                    raise RuntimeError("no telemetry event repository is configured")
+                await self._events.store(analysis_id, bundle.events)
+        except VmwareError as exc:
+            bundle = telemetry.empty_bundle(
+                telemetry.STATUS_UNAVAILABLE,
+                source=guest_path,
+                note=f"the guest telemetry export could not be read ({exc})",
+            )
+            detail = f"guest telemetry could not be read ({exc})"
+        except Exception as exc:  # noqa: BLE001 - telemetry must never fail the run
+            bundle = telemetry.empty_bundle(
+                telemetry.STATUS_UNAVAILABLE,
+                source=guest_path,
+                note=f"the guest telemetry export could not be stored ({exc.__class__.__name__})",
+            )
+            detail = "guest telemetry could not be imported; see coverage"
+        else:
+            status = bundle.summary["status"]
+            detail = (
+                f"imported {len(bundle.events)} event(s) from the guest export"
+                if status == telemetry.STATUS_COLLECTED
+                else f"guest telemetry status: {status}"
+            )
+        return bundle, DynamicStep(
+            name="collect_telemetry",
+            started_at=started,
+            completed_at=datetime.now(UTC),
+            detail=detail,
+        )
 
     async def _refuse_uncertain_vm(self) -> None:
         """Do not start a run if the persisted state is quarantined or a window never finished."""

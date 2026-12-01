@@ -301,6 +301,28 @@ async def test_hash_sample_in_guest_reports_a_failed_copy_without_leaking(settin
     assert PASSWORD not in message and "C:\\Users" not in message
 
 
+async def test_fetch_guest_telemetry_returns_bytes_and_removes_the_temp_file(settings):
+    content = b'{"EventID":1,"UtcTime":"2026-01-01 10:00:00.000"}\n'
+    vm, stub = make(settings, guest_file_content={"C:\\telemetry\\sysmon.jsonl": content})
+
+    assert await vm.fetch_guest_telemetry("C:\\telemetry\\sysmon.jsonl", 1024) == content
+    assert stub.commands == ["copyFileFromGuestToHost"]
+    assert not Path(stub.calls[0][-1]).exists()
+
+
+async def test_fetch_guest_telemetry_refuses_an_oversized_export(settings):
+    vm, _ = make(settings, guest_file_content={"C:\\t.jsonl": b"x" * 100})
+    with pytest.raises(VmwareError) as exc:
+        await vm.fetch_guest_telemetry("C:\\t.jsonl", 50)
+    assert "larger than the 50-byte limit" in str(exc.value)
+
+
+async def test_fetch_guest_telemetry_reports_a_missing_export(settings):
+    vm, _ = make(settings, guest_missing={"C:\\t.jsonl"})
+    with pytest.raises(VmwareError):
+        await vm.fetch_guest_telemetry("C:\\t.jsonl", 1024)
+
+
 async def test_remove_sample_from_guest_deletes_only_when_present(settings):
     guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
     vm, stub = make(settings)

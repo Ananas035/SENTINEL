@@ -16,6 +16,9 @@ What the controller can do:
   retrying a few times because the guest can need a moment after VMware Tools start.
 - `hash_sample_in_guest`: read the staged file back from the guest (`copyFileFromGuestToHost`)
   and return its SHA-256, so the caller can compare it with the uploaded sample.
+- `fetch_guest_telemetry`: read the reviewed collector's telemetry export back from the guest
+  (`copyFileFromGuestToHost`) into a bounded host temporary file and return its bytes. The bytes
+  are parsed by engines/dynamic/telemetry.py; nothing is executed.
 - `remove_sample_from_guest`: delete the staged file from the guest (`deleteFileInGuest`),
   confirm it is gone (`fileExistsInGuest`), and report whether it was there, so a run can leave
   nothing behind.
@@ -367,6 +370,36 @@ class VmwareController:
                 return hashlib.sha256(host_copy.read_bytes()).hexdigest()
             except OSError:
                 raise VmwareError("the sample copied back from the guest could not be read") from None
+
+    async def fetch_guest_telemetry(self, guest_path: str, max_bytes: int) -> bytes:
+        """Read the collector's telemetry export from the guest, refusing anything too large.
+
+        The export is copied to a host temporary file first; its size is checked there before it
+        is read, so an unexpectedly large file is not loaded into memory. The caller parses the
+        bytes. A missing export is a `VmwareError`; the engine records it as a coverage gap.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            host_copy = Path(tmp) / "guest-telemetry.jsonl"
+            await self._vmrun(
+                "copyFileFromGuestToHost",
+                self._s.win_vmx_path,
+                guest_path,
+                str(host_copy),
+                guest=True,
+                paths=(guest_path, str(host_copy)),
+            )
+            try:
+                size = host_copy.stat().st_size
+            except OSError:
+                raise VmwareError("the guest telemetry export could not be read") from None
+            if size > max_bytes:
+                raise VmwareError(
+                    f"the guest telemetry export is larger than the {max_bytes}-byte limit"
+                )
+            try:
+                return host_copy.read_bytes()
+            except OSError:
+                raise VmwareError("the guest telemetry export could not be read") from None
 
     async def guest_file_exists(self, guest_path: str) -> bool:
         """Whether the path exists in the guest. A plain "not found" is False, not an error.
