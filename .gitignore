@@ -17,5 +17,5 @@ data/
 Thumbs.db
 
 # large third-party tools (DIE, capa, ...)
-# backend/external/YARA.zip
-backend/external/
+backend/external/YARA.zip
+# backend/external/
