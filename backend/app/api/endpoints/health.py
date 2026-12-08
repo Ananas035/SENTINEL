@@ -56,4 +56,7 @@ async def meta(settings: SettingsDep) -> dict:
             "provider": settings.llm.provider,
             "model": settings.llm.model if settings.llm.enabled else None,
         },
+        "guacamole": {
+            "enabled": settings.guacamole.enabled,
+        },
     }

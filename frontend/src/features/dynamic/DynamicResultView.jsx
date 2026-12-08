@@ -26,6 +26,7 @@ import EvidenceGraphCard from '../report/EvidenceGraphCard.jsx';
 import SampleMetadata from '../analysis/components/SampleMetadata.jsx';
 import { analysesApi } from '../../api/analyses.js';
 import { formatDateTime } from '../../lib/format.js';
+import { useMeta } from '../../lib/useMeta.js';
 import VerdictHeader from './components/VerdictHeader.jsx';
 import SandboxScreen from './components/SandboxScreen.jsx';
 import ProcessTree from './components/ProcessTree.jsx';
@@ -37,6 +38,8 @@ import CoverageTab from './components/CoverageTab.jsx';
 
 export default function DynamicResultView({ analysis, onRefresh }) {
   const result = analysis.dynamic_result;
+  const { meta } = useMeta();
+  const guacamoleEnabled = Boolean(meta?.guacamole?.enabled);
   const [tab, setTab] = useState('behavior');
   const [selected, setSelected] = useState(result.process_tree?.root_instance_id || null);
   const [generatingReport, setGeneratingReport] = useState(false);
@@ -76,7 +79,7 @@ export default function DynamicResultView({ analysis, onRefresh }) {
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        <SandboxScreen result={result} />
+        <SandboxScreen result={result} guacamoleEnabled={guacamoleEnabled} />
         <ProcessTree result={result} selectedId={selected} onSelect={setSelected} />
       </div>
 

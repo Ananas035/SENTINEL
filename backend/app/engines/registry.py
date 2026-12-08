@@ -15,6 +15,7 @@ import logging
 from app.core.config import Settings
 from app.engines.base import AnalysisEngine
 from app.engines.dynamic.engine import DynamicEngine
+from app.engines.dynamic.guacamole import GuacamoleSessionManager, tool_report as guacamole_tool_report
 from app.engines.dynamic.vmware import tool_report as vmware_tool_report
 from app.engines.static.engine import StaticEngine, tool_report
 from app.repositories.analysis_repository import AnalysisRepository
@@ -72,13 +73,39 @@ def log_dynamic_tools(settings: Settings) -> None:
     )
 
 
-def build_engines(settings: Settings, db) -> dict[AnalysisMode, AnalysisEngine]:
+def log_guacamole_tools(settings: Settings) -> None:
+    """Reports Guacamole (`guacd`) and VMware `.vmx` VNC readiness when `GUAC_ENABLED=true`."""
+    rows = guacamole_tool_report(settings.guacamole, settings.vmware.win_vmx_path)
+    if not rows:
+        if settings.vmware.start_mode == "nogui":
+            log.info("guacamole VNC live console is disabled (GUAC_ENABLED=false) while VMWARE_START_MODE=nogui")
+        return
+    lines, required_missing = _table(rows)
+    summary = (
+        "Fix the Guacamole/VNC settings above (see GUACAMOLE_VMWARE_SETUP.md) before opening live VNC."
+        if required_missing
+        else "Guacamole VNC live console is ready."
+    )
+    log.log(
+        logging.WARNING if required_missing else logging.INFO,
+        "guacamole VNC console check\n" + lines + "\n  " + summary,
+    )
+
+
+def build_engines(
+    settings: Settings,
+    db,
+    *,
+    guacamole_sessions: GuacamoleSessionManager | None = None,
+) -> dict[AnalysisMode, AnalysisEngine]:
     log_static_tools(settings)
     log_dynamic_tools(settings)
+    log_guacamole_tools(settings)
     return {
         AnalysisMode.STATIC: StaticEngine(settings.static, ResultRepository(db), AnalysisRepository(db)),
         AnalysisMode.DYNAMIC: DynamicEngine(
             settings.vmware, ResultRepository(db), AnalysisRepository(db), DynamicVmRepository(db),
             events=DynamicEventRepository(db),
+            guacamole_sessions=guacamole_sessions,
         ),
     }

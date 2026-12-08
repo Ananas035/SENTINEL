@@ -296,16 +296,18 @@ class VmwareController:
                 raise VmwareError("the VM is still running after a hard power-off")
             return True
         await self._vmrun("stop", self._s.win_vmx_path, "soft")
-        attempts = max(1, self._s.command_timeout_seconds // _TOOLS_POLL_SECONDS)
+        poll_seconds = self._s.tools_poll_seconds
+        attempts = max(1, int(self._s.command_timeout_seconds / poll_seconds))
         for attempt in range(attempts):
             if not await self._is_running():
                 return True
             if attempt < attempts - 1:
-                await self._sleep(_TOOLS_POLL_SECONDS)
+                await self._sleep(poll_seconds)
         raise VmwareError(f"VM did not stop within {self._s.command_timeout_seconds}s")
 
     async def wait_for_tools(self) -> None:
-        attempts = max(1, self._s.tools_timeout_seconds // _TOOLS_POLL_SECONDS)
+        poll_seconds = self._s.tools_poll_seconds
+        attempts = max(1, int(self._s.tools_timeout_seconds / poll_seconds))
         last_state = "no response"
         for attempt in range(attempts):
             state = (await self._vmrun("checkToolsState", self._s.win_vmx_path)).strip().lower()
@@ -315,7 +317,7 @@ class VmwareController:
             if state == "notinstalled":
                 raise VmwareError("VMware Tools is not installed in the VM; install it and take a new clean snapshot")
             if attempt < attempts - 1:
-                await self._sleep(_TOOLS_POLL_SECONDS)
+                await self._sleep(poll_seconds)
         raise VmwareError(
             f"VMware Tools did not report ready within {self._s.tools_timeout_seconds}s "
             f"(last state: {last_state})"
@@ -346,7 +348,7 @@ class VmwareController:
                     raise
                 last = exc
                 if attempt < _COPY_ATTEMPTS - 1:
-                    await self._sleep(_COPY_RETRY_SECONDS)
+                    await self._sleep(self._s.copy_retry_seconds)
         raise VmwareError(f"{last} (after {_COPY_ATTEMPTS} attempts)")
 
     async def hash_sample_in_guest(self, guest_path: str) -> str:

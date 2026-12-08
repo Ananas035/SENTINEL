@@ -16,10 +16,12 @@
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, XOctagon } from 'lucide-react';
 import { useAnalysis } from './useAnalysis.js';
+import { useMeta } from '../../lib/useMeta.js';
 import AnalysisResultView from './AnalysisResultView.jsx';
 import ProgressPanel from './components/ProgressPanel.jsx';
 import SampleMetadata from './components/SampleMetadata.jsx';
 import StopVmButton from './components/StopVmButton.jsx';
+import SandboxScreen from '../dynamic/components/SandboxScreen.jsx';
 import { Card, CardHeader, ErrorBanner, Spinner } from '../../components/ui.jsx';
 import { stageLabel } from '../../lib/format.js';
 
@@ -53,6 +55,12 @@ function FailedPanel({ analysis }) {
 export default function AnalysisPage() {
   const { analysisId } = useParams();
   const { analysis, error } = useAnalysis(analysisId);
+  const { meta } = useMeta();
+  const guacamoleEnabled = Boolean(meta?.guacamole?.enabled);
+  const liveInspection =
+    analysis?.mode === 'dynamic' &&
+    analysis?.status === 'running' &&
+    analysis?.vm_inspection?.state === 'inspecting';
 
   return (
     <div className="space-y-6">
@@ -72,9 +80,18 @@ export default function AnalysisPage() {
           <Spinner className="h-6 w-6 text-sky-300" />
         </div>
       ) : analysis.status === 'queued' || analysis.status === 'running' ? (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
-          <ProgressPanel analysis={analysis} />
-          <SampleMetadata analysis={analysis} />
+        <div className="space-y-6">
+          {liveInspection ? (
+            <SandboxScreen
+              analysisId={analysis.analysis_id}
+              live
+              guacamoleEnabled={guacamoleEnabled}
+            />
+          ) : null}
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+            <ProgressPanel analysis={analysis} guacamoleEnabled={guacamoleEnabled} />
+            <SampleMetadata analysis={analysis} />
+          </div>
         </div>
       ) : analysis.status === 'failed' ? (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">

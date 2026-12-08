@@ -49,7 +49,7 @@ const STEP_HINTS = {
   completed: 'Results stored and available.',
 };
 
-export default function ProgressPanel({ analysis }) {
+export default function ProgressPanel({ analysis, guacamoleEnabled = false }) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -258,9 +258,9 @@ export default function ProgressPanel({ analysis }) {
 
         {analysis.mode !== 'static' ? (
           <p className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200/80">
-            This run restores and boots the VM, stages and verifies the sample, then leaves it running for
-            a manual inspection window before removing it and powering the VM off. It does not launch the
-            sample, collect telemetry, or provide a live browser console.
+            {guacamoleEnabled
+              ? 'This run restores and boots the headless VM, stages and verifies the sample, and exposes the live Guacamole VNC console during the inspection window before removing the sample and powering the VM off.'
+              : 'This run restores and boots the VM, stages and verifies the sample, then leaves it running for a manual inspection window before removing it and powering the VM off. It does not launch the sample, collect telemetry, or provide a live browser console.'}
           </p>
         ) : null}
 

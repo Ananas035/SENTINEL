@@ -57,10 +57,21 @@ function upload({ file, mode, options, onProgress, signal }) {
   });
 }
 
+export function vncTunnelUrl(id) {
+  const path = `/api/analyses/${encodeURIComponent(id)}/vnc/tunnel`;
+  if (API_BASE) {
+    const wsBase = API_BASE.replace(/^http:/i, 'ws:').replace(/^https:/i, 'wss:');
+    return `${wsBase}${path}`;
+  }
+  const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${scheme}//${window.location.host}${path}`;
+}
+
 export const analysesApi = {
   upload,
   get: (id) => request(`/api/analyses/${encodeURIComponent(id)}`),
   stopVm: (id) => request(`/api/analyses/${encodeURIComponent(id)}/stop-vm`, { method: 'POST' }),
+  vncStatus: (id) => request(`/api/analyses/${encodeURIComponent(id)}/vnc`),
   report: (id) => request(`/api/analyses/${encodeURIComponent(id)}/report`),
   generateReport: (id) => request(`/api/analyses/${encodeURIComponent(id)}/report`, { method: 'POST' }),
   list: (limit = 50) => request(`/api/analyses?limit=${encodeURIComponent(limit)}`),

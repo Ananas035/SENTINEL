@@ -64,6 +64,7 @@ from pathlib import Path
 
 from app.core.config import VmwareSettings
 from app.engines.dynamic import telemetry
+from app.engines.dynamic.guacamole import GuacamoleSessionManager
 from app.engines.dynamic.vmware import VmwareController, VmwareError, config_problems
 from app.repositories.analysis_repository import AnalysisRepository
 from app.repositories.dynamic_event_repository import DynamicEventRepository
@@ -101,12 +102,14 @@ class DynamicEngine:
         vm_state: DynamicVmRepository,
         controller: VmwareController | None = None,
         events: DynamicEventRepository | None = None,
+        guacamole_sessions: GuacamoleSessionManager | None = None,
     ) -> None:
         self._s = settings
         self._results = results
         self._analyses = analyses
         self._vm_state = vm_state
         self._events = events
+        self._guacamole_sessions = guacamole_sessions
         self._vm = controller or VmwareController(settings)
         self._lock = asyncio.Lock()  # one run at a time uses the VM
         # Set while this process owns an inspection window. The persisted state in vm_state is
@@ -227,6 +230,7 @@ class DynamicEngine:
                 telemetry_bundle, telemetry_step = await self._collect_telemetry(analysis_id)
                 if telemetry_step is not None:
                     steps.append(telemetry_step)
+                await self._close_vnc_sessions(analysis_id, reason="Inspection window ended")
                 self._inspection_phase = "cleaning"
                 await self._vm_state.mark_cleaning(analysis_id)
                 await self._analyses.set_stage(analysis_id, "cleaning_up")
@@ -432,8 +436,13 @@ class DynamicEngine:
             )
 
     # ------------------------------------------------------------------------- quarantine paths
+    async def _close_vnc_sessions(self, analysis_id: str, *, reason: str) -> None:
+        if self._guacamole_sessions is not None:
+            await self._guacamole_sessions.close_for_analysis(analysis_id, reason=reason)
+
     async def _quarantine(self, guest_path: str, reason: str, analysis_id: str) -> None:
         """Stop using the VM after a failed reset or cleanup: hard power it off and remember why."""
+        await self._close_vnc_sessions(analysis_id, reason="Sandbox VM quarantined")
         try:
             await self._vm.stop_vm(force=True)
         except VmwareError as exc:
@@ -443,6 +452,7 @@ class DynamicEngine:
 
     async def _emergency_cleanup(self, guest_path: str, analysis_id: str) -> None:
         """Best-effort cleanup after a failed step; quarantine only if it does not work."""
+        await self._close_vnc_sessions(analysis_id, reason="Sandbox emergency cleanup")
         reason = None
         try:
             await self._vm.remove_sample_from_guest(guest_path)
@@ -463,20 +473,25 @@ class DynamicEngine:
 
         Returns (cleanup_status, vm_state). A failure is reported as `cleanup_failed` and sets
         the quarantine, so the next run cannot silently reuse a guest that may still hold the
-        sample. A successful soft stop is preferred; a hard stop is the fallback.
+        sample. Soft stop is the default; `VMWARE_CLEANUP_STOP_MODE=hard` skips graceful guest
+        shutdown for faster turnaround when snapshots are always reverted.
         """
         reason = None
         try:
             await self._vm.remove_sample_from_guest(guest_path)
         except VmwareError as exc:
             reason = f"the staged sample could not be removed ({exc})"
+        use_hard = self._s.cleanup_stop_mode == "hard"
         try:
-            await self._vm.stop_vm()
-        except VmwareError:
-            try:
-                await self._vm.stop_vm(force=True)
-            except VmwareError as exc:
+            await self._vm.stop_vm(force=use_hard)
+        except VmwareError as exc:
+            if use_hard:
                 reason = reason or f"the VM could not be powered off ({exc})"
+            else:
+                try:
+                    await self._vm.stop_vm(force=True)
+                except VmwareError as exc2:
+                    reason = reason or f"the VM could not be powered off ({exc2})"
         if reason:
             await self._vm_state.quarantine(reason, guest_path, analysis_id)
             log.warning("dynamic_cleanup_failed", extra={"reason": reason})

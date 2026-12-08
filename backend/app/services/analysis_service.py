@@ -258,3 +258,27 @@ class AnalysisService:
                 raise AppError("vm_stop_not_configured", 503, error) from None
             raise AppError("vm_stop_failed", 502, error) from None
         return {"status": "stopped" if stopped else "already_stopped"}
+
+    async def get_vnc_status(self, analysis_id: str, owner_id: str) -> dict[str, Any]:
+        """Safe VNC / Guacamole session status for an analysis (never exposes host/port/password)."""
+        analysis = await self._analyses.get_for_owner(analysis_id, owner_id)
+        if analysis is None:
+            raise AppError("not_found", 404)
+        if analysis["mode"] != AnalysisMode.DYNAMIC.value:
+            raise AppError("not_dynamic", 409, "Only a dynamic analysis uses the sandbox VM")
+        guac = self._settings.guacamole
+        state = await self._vm_state.get() if self._vm_state is not None else None
+        active = bool(
+            guac.enabled
+            and state
+            and state.get("analysis_id") == analysis_id
+            and state.get("state") == "inspecting"
+        )
+        return {
+            "enabled": guac.enabled,
+            "active": active,
+            "state": state.get("state") if state and state.get("analysis_id") == analysis_id else "inactive",
+            "read_only": guac.read_only,
+            "clipboard_disabled": guac.disable_clipboard,
+            "tunnel_path": f"/api/analyses/{analysis_id}/vnc/tunnel" if active else None,
+        }

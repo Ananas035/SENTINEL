@@ -179,9 +179,12 @@ class VmwareSettings(_Group):
     guest_user: str = ""  # a low-privilege account inside the guest
     guest_password: SecretStr = SecretStr("")
     guest_sample_dir: str = ""  # folder inside the guest for the sample; empty = the guest user's Desktop
-    start_mode: Literal["gui", "nogui"] = "gui"  # gui shows the VM window on the host
+    start_mode: Literal["gui", "nogui"] = "gui"  # gui shows the VM window on the host; nogui runs headless (use with Guacamole VNC)
     command_timeout_seconds: int = Field(default=180, gt=0)  # one vmrun command (revert, start, copy)
     tools_timeout_seconds: int = Field(default=180, gt=0)  # waiting for VMware Tools after power-on
+    tools_poll_seconds: float = Field(default=3.0, gt=0)  # polling interval for Tools readiness and soft power-off
+    copy_retry_seconds: float = Field(default=5.0, gt=0)  # delay between copyFileFromHostToGuest retries
+    cleanup_stop_mode: Literal["soft", "hard"] = "soft"  # hard skips graceful guest shutdown after sample deletion
     # After the sample is staged and verified, leave the VM running this long for manual
     # inspection. The sample is never executed; it is removed when the window ends.
     inspection_seconds: int = Field(default=600, gt=0)
@@ -214,6 +217,32 @@ class VmwareSettings(_Group):
     def sample_dir(self) -> str:
         """Where the sample is copied inside the guest: the setting, else the guest user's Desktop."""
         return self.guest_sample_dir or f"C:\\Users\\{self.guest_user}\\Desktop"
+
+
+class GuacamoleSettings(_Group):
+    """Apache Guacamole (`guacd`) VNC gateway settings for browser-based live VM viewing.
+
+    When enabled, FastAPI bridges authenticated, session-scoped WebSocket connections for the
+    active inspection window to `guacd`, which connects to VMware Workstation's built-in VNC
+    display (`RemoteDisplay.vnc.*` in the `.vmx` file). The VNC password never leaves the backend.
+    """
+
+    model_config = SettingsConfigDict(env_prefix="GUAC_", extra="ignore")
+
+    enabled: bool = False
+    guacd_host: str = "127.0.0.1"
+    guacd_port: int = Field(default=4822, ge=1, le=65535)
+    vnc_host: str = "host.docker.internal"  # host.docker.internal when guacd runs in Docker; 127.0.0.1 if native
+    vnc_port: int = Field(default=5900, ge=1, le=65535)
+    vnc_password: SecretStr = SecretStr("")
+    disable_clipboard: bool = True  # keeps guest/host clipboard isolated
+    read_only: bool = False
+    connect_timeout_seconds: int = Field(default=10, gt=0)
+
+    @field_validator("guacd_host", "vnc_host")
+    @classmethod
+    def _clean_host(cls, value: str) -> str:
+        return value.strip()
 
 
 class StaticSettings(_Group):
@@ -292,6 +321,7 @@ class Settings:
         self.jobs = JobsSettings()
         self.dynamic = DynamicSettings()
         self.vmware = VmwareSettings()
+        self.guacamole = GuacamoleSettings()
         self.static = StaticSettings()
         self.llm = LlmSettings()
 
