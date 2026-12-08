@@ -16,8 +16,10 @@ Covered:
 No VMware is used, so none of this proves the real vmrun behaves the same way.
 """
 
+import hashlib
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -96,6 +98,10 @@ def test_guest_sample_dir_trailing_slash_is_removed():
 def test_sample_goes_to_the_guest_users_desktop_unless_a_folder_is_set():
     assert VmwareSettings(guest_user="analyst").sample_dir == "C:\\Users\\analyst\\Desktop"
     assert VmwareSettings(guest_user="analyst", guest_sample_dir="C:\\Samples").sample_dir == "C:\\Samples"
+
+
+def test_manual_inspection_window_defaults_to_ten_minutes():
+    assert VmwareSettings().inspection_seconds == 600
 
 
 # ------------------------------------------------------------------------------ network check
@@ -266,6 +272,112 @@ async def test_copy_gives_up_after_five_attempts_without_leaking(settings, tmp_p
     assert stub.commands.count("copyFileFromHostToGuest") == 5
     assert "after 5 attempts" in str(exc.value)
     assert PASSWORD not in str(exc.value) and str(tmp_path) not in str(exc.value)
+
+
+async def test_hash_sample_in_guest_reads_the_copy_back_and_hashes_it(settings):
+    content = b"staged sample bytes"
+    expected = hashlib.sha256(content).hexdigest()
+    vm, stub = make(settings, guest_file_bytes=content)
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+
+    assert await vm.hash_sample_in_guest(guest_path) == expected
+    assert stub.commands == ["copyFileFromGuestToHost"]
+    assert stub.calls[0][3:8] == [
+        "-gu", "analyst", "-gp", PASSWORD, "copyFileFromGuestToHost",
+    ]
+    assert stub.calls[0][8:10] == [settings.win_vmx_path, guest_path]
+    assert not Path(stub.calls[0][-1]).exists()  # the host temp file is removed
+
+
+async def test_hash_sample_in_guest_reports_a_failed_copy_without_leaking(settings):
+    vm, _ = make(
+        settings,
+        fail_on={"copyFileFromGuestToHost": (1, f"Error: {PASSWORD} C:\\Users\\analyst\\Desktop\\x.exe")},
+    )
+    with pytest.raises(VmwareError) as exc:
+        await vm.hash_sample_in_guest("C:\\Users\\analyst\\Desktop\\x.exe")
+    message = str(exc.value)
+    assert message.startswith("vmrun copyFileFromGuestToHost failed")
+    assert PASSWORD not in message and "C:\\Users" not in message
+
+
+async def test_fetch_guest_telemetry_returns_bytes_and_removes_the_temp_file(settings):
+    content = b'{"EventID":1,"UtcTime":"2026-01-01 10:00:00.000"}\n'
+    vm, stub = make(settings, guest_file_content={"C:\\telemetry\\sysmon.jsonl": content})
+
+    assert await vm.fetch_guest_telemetry("C:\\telemetry\\sysmon.jsonl", 1024) == content
+    assert stub.commands == ["copyFileFromGuestToHost"]
+    assert not Path(stub.calls[0][-1]).exists()
+
+
+async def test_fetch_guest_telemetry_refuses_an_oversized_export(settings):
+    vm, _ = make(settings, guest_file_content={"C:\\t.jsonl": b"x" * 100})
+    with pytest.raises(VmwareError) as exc:
+        await vm.fetch_guest_telemetry("C:\\t.jsonl", 50)
+    assert "larger than the 50-byte limit" in str(exc.value)
+
+
+async def test_fetch_guest_telemetry_reports_a_missing_export(settings):
+    vm, _ = make(settings, guest_missing={"C:\\t.jsonl"})
+    with pytest.raises(VmwareError):
+        await vm.fetch_guest_telemetry("C:\\t.jsonl", 1024)
+
+
+async def test_remove_sample_from_guest_deletes_only_when_present(settings):
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, stub = make(settings)
+    stub.guest_files.add(guest_path)
+
+    assert await vm.remove_sample_from_guest(guest_path) is True
+    assert stub.commands == ["fileExistsInGuest", "deleteFileInGuest", "fileExistsInGuest"]
+    assert guest_path not in stub.guest_files
+
+    vm2, stub2 = make(settings)  # nothing staged: the "not found" answer is not an error
+    assert await vm2.remove_sample_from_guest(guest_path) is False
+    assert stub2.commands == ["fileExistsInGuest"]
+
+
+async def test_remove_sample_fails_if_the_file_is_still_present_after_delete(settings):
+    from app.engines.dynamic.vmware import VmrunResult
+
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    stub = VmrunStub(settings.win_vmx_path)
+    stub.guest_files.add(guest_path)
+
+    def runner(argv, timeout):
+        if VmrunStub.command_of(argv) == "deleteFileInGuest":
+            stub.calls.append(list(argv))
+            return VmrunResult(0, "")  # pretend success but leave the file in place
+        return stub(argv, timeout)
+
+    vm = VmwareController(settings, runner=runner, sleep=no_sleep)
+    with pytest.raises(VmwareError, match="still present in the guest after deleteFileInGuest"):
+        await vm.remove_sample_from_guest(guest_path)
+
+
+async def test_remove_sample_from_guest_reports_a_failed_delete_without_leaking(settings):
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, stub = make(settings, fail_on={"deleteFileInGuest": (1, f"Error: {PASSWORD} {guest_path}")})
+    stub.guest_files.add(guest_path)
+
+    with pytest.raises(VmwareError) as exc:
+        await vm.remove_sample_from_guest(guest_path)
+    message = str(exc.value)
+    assert message.startswith("vmrun deleteFileInGuest failed")
+    assert PASSWORD not in message and "C:\\Users" not in message
+
+
+async def test_guest_file_exists_raises_a_real_failure_instead_of_saying_absent(settings):
+    vm, _ = make(settings, fail_on={"fileExistsInGuest": (1, "Error: VMware Tools is not running")})
+    with pytest.raises(VmwareError, match="VMware Tools is not running"):
+        await vm.guest_file_exists("C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe")
+
+
+async def test_stop_vm_force_uses_a_hard_power_off(settings):
+    vm, stub = make(settings, running=True)
+    assert await vm.stop_vm(force=True) is True
+    assert stub.commands == ["list", "stop", "list"]
+    assert stub.calls[1][-1] == "hard" and stub.running is False
 
 
 async def test_stop_vm_uses_graceful_shutdown_and_detects_already_stopped(settings):

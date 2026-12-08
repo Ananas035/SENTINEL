@@ -7,7 +7,9 @@
  *
  * This tab exists so a verdict of "no threats detected" is never read without knowing what was
  * actually watched. If the backend does not say the gate passed, the tab shows "NOT passed".
- * A missing profile version is shown as "unknown". Nothing is invented or filled in.
+ * A missing profile version is shown as "unknown". Sysmon event categories that were absent from
+ * an imported export, or an export that was missing/unreadable, appear as gaps. Nothing is
+ * invented or filled in.
  */
 import { Radar } from 'lucide-react';
 import { Badge, Card, CardHeader } from '../../../components/ui.jsx';

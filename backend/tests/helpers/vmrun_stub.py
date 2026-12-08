@@ -10,6 +10,13 @@ argument list, including the guest login flags) and answers each vmrun command f
 - `checkToolsState` returns the values of `tools` one by one (the last one repeats).
 - `fail_on` maps a command name to (exit code, output) to make that command fail.
 - `delay` makes every call take that many seconds, so tests can make two runs really overlap.
+- `copyFileFromHostToGuest` remembers the bytes it was given and records the guest path;
+  `fileExistsInGuest` and `deleteFileInGuest` act on that record (a missing file is a normal
+  "not found" failure), and `copyFileFromGuestToHost` writes the bytes back to the host path (or
+  `guest_file_bytes` when set), so the hash and cleanup checks can be tested.
+- `guest_file_content` maps a specific guest path to bytes. `copyFileFromGuestToHost` uses the
+  matching entry first, so a telemetry export can coexist with the staged sample and the sample
+  hash check still sees the real sample bytes; those paths also count as existing.
 
 Nothing here proves the real vmrun behaves this way; see STATUS.md.
 """
@@ -17,17 +24,33 @@ Nothing here proves the real vmrun behaves this way; see STATUS.md.
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from app.engines.dynamic.vmware import VmrunResult
 
 
 class VmrunStub:
-    def __init__(self, vmx_path: str, tools=("running",), running: bool = False, fail_on=None, delay: float = 0) -> None:
+    def __init__(
+        self,
+        vmx_path: str,
+        tools=("running",),
+        running: bool = False,
+        fail_on=None,
+        delay: float = 0,
+        guest_file_bytes: bytes | None = None,
+        guest_file_content: dict[str, bytes] | None = None,
+        guest_missing: set[str] | None = None,
+    ) -> None:
         self.vmx_path = vmx_path
         self.tools = list(tools)
         self.running = running
         self.fail_on = dict(fail_on or {})
         self.delay = delay
+        self.guest_file_bytes = guest_file_bytes
+        self.guest_file_content = dict(guest_file_content or {})
+        self.guest_missing = set(guest_missing or {})
+        self.copied_bytes: bytes | None = None
+        self.guest_files: set[str] = set()
         self.calls: list[list[str]] = []
 
     @property
@@ -54,6 +77,29 @@ class VmrunStub:
             self.running = True
         if command == "stop":
             self.running = False
+        if command == "copyFileFromHostToGuest":
+            try:
+                self.copied_bytes = Path(argv[-2]).read_bytes()
+            except OSError:
+                self.copied_bytes = None
+            self.guest_files.add(argv[-1])  # the copy command itself succeeded
+        if command == "fileExistsInGuest":
+            if argv[-1] not in self.guest_files and argv[-1] not in self.guest_file_content:
+                return VmrunResult(1, "Error: The file was not found in the guest")
+        if command == "deleteFileInGuest":
+            if argv[-1] not in self.guest_files and argv[-1] not in self.guest_file_content:
+                return VmrunResult(1, "Error: The file was not found in the guest")
+            self.guest_files.discard(argv[-1])
+            self.guest_file_content.pop(argv[-1], None)
+        if command == "copyFileFromGuestToHost":
+            source = argv[-2]
+            if source in self.guest_missing:
+                return VmrunResult(1, "Error: The file was not found in the guest")
+            if source in self.guest_file_content:
+                data = self.guest_file_content[source]
+            else:
+                data = self.guest_file_bytes if self.guest_file_bytes is not None else (self.copied_bytes or b"")
+            Path(argv[-1]).write_bytes(data)
         if command == "checkToolsState":
             return VmrunResult(0, self.tools.pop(0) if len(self.tools) > 1 else self.tools[0])
         return VmrunResult(0, "")

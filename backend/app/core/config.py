@@ -182,6 +182,19 @@ class VmwareSettings(_Group):
     start_mode: Literal["gui", "nogui"] = "gui"  # gui shows the VM window on the host
     command_timeout_seconds: int = Field(default=180, gt=0)  # one vmrun command (revert, start, copy)
     tools_timeout_seconds: int = Field(default=180, gt=0)  # waiting for VMware Tools after power-on
+    # After the sample is staged and verified, leave the VM running this long for manual
+    # inspection. The sample is never executed; it is removed when the window ends.
+    inspection_seconds: int = Field(default=600, gt=0)
+    # Optional guest event telemetry. The reviewed guest collector writes a Sysmon JSONL export
+    # to this path; empty disables import. Sentinel only reads the file, it never runs it.
+    guest_telemetry_path: str = ""
+    telemetry_max_bytes: int = Field(default=32 * 1024 * 1024, gt=0)
+    telemetry_max_events: int = Field(default=10_000, gt=0)
+
+    @field_validator("guest_telemetry_path")
+    @classmethod
+    def _clean_guest_path(cls, value: str) -> str:
+        return value.strip()
 
     @field_validator("vmrun_path", "win_vmx_path")
     @classmethod

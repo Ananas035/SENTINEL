@@ -25,6 +25,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.engines.dynamic.engine import DynamicEngine
 from app.repositories.analysis_repository import AnalysisRepository
+from app.repositories.dynamic_vm_repository import DynamicVmRepository
 from app.repositories.result_repository import ResultRepository
 from app.repositories.sample_repository import SampleRepository
 from app.repositories.user_repository import UserRepository
@@ -59,6 +60,7 @@ def get_analysis_service(request: Request, settings: SettingsDep) -> AnalysisSer
         runner=state.runner,
         dynamic_engine=engine if isinstance(engine, DynamicEngine) else None,
         reporting_engine=getattr(state, "reporting", None),
+        vm_state=DynamicVmRepository(state.db),
     )
 
 

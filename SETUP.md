@@ -64,9 +64,11 @@ Without them coverage is `partial` and the verdict becomes `insufficient_evidenc
 verdicts from the remaining evidence are still shown). That is intentional; nothing is faked.
 
 ## 3b. Dynamic analysis VM (VMware)
-Today a dynamic run does exactly this: **restore the clean snapshot, start the Windows VM, copy the sample into it**.
-The sample is not executed and nothing is observed yet (that comes with Sysmon/telemetry), so the result is always
-`inconclusive` and says so.
+Today a dynamic run does exactly this: **restore the clean snapshot, start the Windows VM, copy the sample into it,
+verify the copy's SHA-256, leave it running for a manual inspection window (10 minutes by default), optionally import a
+Sysmon JSONL export the guest collector wrote, then delete the sample and power the VM off**. The sample is not executed
+and the collector is not started yet, so the result is always `inconclusive` and says so. A missing or empty export is
+reported as a coverage gap, never as "nothing happened".
 
 One-time VM preparation, by hand:
 1. Create the Windows VM in VMware Workstation and install **VMware Tools** in it.
@@ -79,16 +81,45 @@ One-time VM preparation, by hand:
    already up, before the network check can stop it.
 5. Put the five required values in `backend/.env` (see `.env.example`) and restart the backend. The terminal prints
    a second check table (`dynamic analysis requirements check`) with `[OK]`/`[MISSING]` for each.
+6. Optional telemetry import (not required for a run): set `VMWARE_GUEST_TELEMETRY_PATH` to the guest path where the
+   reviewed Sysmon collector writes its JSONL export, for example `C:\telemetry\sysmon.jsonl`. Leave it empty to disable
+   import. `VMWARE_TELEMETRY_MAX_BYTES` (default 32 MiB) and `VMWARE_TELEMETRY_MAX_EVENTS` (default 10000) bound the
+   import. The collector itself and the controlled launch that would produce events are **not implemented yet**, so with
+   today's code the export is normally absent and every run honestly reports a telemetry coverage gap.
 
 What each run does: restore the snapshot, check the adapter type in the `.vmx`, start the VM (unless the restored snapshot is
-already running), wait for VMware Tools, copy the sample directly to the guest user's Desktop, and verify the file exists in the guest.
-The guest filename is `SENTINEL-sample` with the uploaded extension preserved (for example, `SENTINEL-sample.exe`).
-Only one dynamic run uses the VM at a time. The VM is **left running with the sample in it** so you can look
-at it; the next run restores the clean snapshot first.
+already running), wait for VMware Tools, copy the sample directly to the guest user's Desktop, verify the file exists in the
+guest, read it back to compare its SHA-256 with the uploaded sample, then leave the VM running for a manual inspection
+window. The guest filename is `SENTINEL-sample` with the uploaded extension preserved (for example,
+`SENTINEL-sample.exe`).
+
+During the inspection window the run stays `running` at stage `inspection_window`. The analysis page shows a live
+countdown and a **Stop inspection and clean up now** button; the sample is staged and available in the guest, but it is
+never launched. When `VMWARE_INSPECTION_SECONDS` (default 600) expires, or you press the button, the same cleanup runs:
+the staged sample is deleted (and confirmed gone) and the VM is powered off (and confirmed stopped). The result is not
+marked `clean` until both succeed. The window and its expiry are persisted in the `dynamic_vm_state` collection, so a
+backend restart during the window is detected on the next startup: the VM is force-stopped, quarantined, and the
+interrupted run is marked failed.
+
+Only one dynamic run uses the VM at a time. If the snapshot reset or the cleanup fails, the VM is hard-powered-off and
+quarantined; later runs refuse with `vm_quarantined` until the stop-VM action force-stops the VM (removing the known
+sample when the guest is reachable) and clears the flag. The next run still restores the clean snapshot first. The
+quarantine is persisted, so it also survives a backend restart.
+
+If `VMWARE_GUEST_TELEMETRY_PATH` is set, the export is read back before cleanup, while the VM and VMware Tools are still
+up. It is parsed on the host (no code runs in the guest): process create/terminate events become a process tree, network
+and DNS events fill the Network tab, file and registry events fill Artifacts, and the raw records are stored in the
+`dynamic_events` collection. Parent links use Sysmon's `ProcessGuid`; a PID fallback is used only when no GUIDs exist and
+the PPID maps to exactly one process. Missing categories, an empty export, an unreadable export and an unconfigured path
+are all shown as coverage gaps. The result never claims which process was the sample. See `backend/app/engines/dynamic/
+telemetry.py` for the exact Sysmon JSONL contract.
 
 Know the limits: the guest password is passed to `vmrun` as a command-line argument (visible to other local users in the process list,
 so use a dedicated throwaway guest account); the network check reads only the adapter type and does not prove isolation;
-the file's existence is checked inside the guest but its contents are not hash-checked. This was tested against a stand-in for `vmrun`, not real VMware.
+the file's existence is checked in the guest and its SHA-256 is compared by reading the copy back; deleting the staged sample
+does not prove the guest is otherwise unchanged. Telemetry is imported only from whatever export the collector already
+wrote; the JSONL field contract was written from Sysmon's documentation and tested with fixtures, not against a real
+Sysmon/EVTX export. This was tested against a stand-in for `vmrun`, not real VMware.
 
 ## 4. Frontend
 ```

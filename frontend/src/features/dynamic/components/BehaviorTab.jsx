@@ -21,7 +21,7 @@ export default function BehaviorTab({ findings = [] }) {
       <EmptyState
         icon={ListChecks}
         title="No behaviour observed"
-        description="The sample was staged in the VM but not executed, so no behavioural telemetry was collected. This is not evidence that the sample is harmless."
+        description="The sample was staged and verified in the VM but not executed, and it was removed during cleanup, so no behavioural telemetry was collected. This is not evidence that the sample is harmless."
       />
     );
   }

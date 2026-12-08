@@ -14,6 +14,16 @@ What the controller can do:
   needs them).
 - `copy_sample_to_guest`: copy one file from the host into the guest (`copyFileFromHostToGuest`),
   retrying a few times because the guest can need a moment after VMware Tools start.
+- `hash_sample_in_guest`: read the staged file back from the guest (`copyFileFromGuestToHost`)
+  and return its SHA-256, so the caller can compare it with the uploaded sample.
+- `fetch_guest_telemetry`: read the reviewed collector's telemetry export back from the guest
+  (`copyFileFromGuestToHost`) into a bounded host temporary file and return its bytes. The bytes
+  are parsed by engines/dynamic/telemetry.py; nothing is executed.
+- `remove_sample_from_guest`: delete the staged file from the guest (`deleteFileInGuest`),
+  confirm it is gone (`fileExistsInGuest`), and report whether it was there, so a run can leave
+  nothing behind.
+- `stop_vm`: power the VM off, either gracefully or with a forced hard stop. The forced stop is
+  used after a failed reset or cleanup, when the guest can no longer be trusted.
 
 Also here: `config_problems` (what is missing in `.env`) and `tool_report` (one row per
 requirement, used by the startup `[OK]/[MISSING]` table).
@@ -40,6 +50,7 @@ stand-in for `vmrun`. It has not been run against real VMware yet.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import re
 import subprocess
@@ -270,10 +281,20 @@ class VmwareController:
             raise
         return "started"
 
-    async def stop_vm(self) -> bool:
-        """Gracefully power off the VM. Return False if it was already stopped."""
+    async def stop_vm(self, force: bool = False) -> bool:
+        """Power off the VM. Return False if it was already stopped.
+
+        `force=True` uses `vmrun stop ... hard`, which does not wait for the guest to shut down.
+        It is used when the guest cannot be trusted (a failed reset or cleanup), so it is not
+        left running with a staged sample.
+        """
         if not await self._is_running():
             return False
+        if force:
+            await self._vmrun("stop", self._s.win_vmx_path, "hard")
+            if await self._is_running():
+                raise VmwareError("the VM is still running after a hard power-off")
+            return True
         await self._vmrun("stop", self._s.win_vmx_path, "soft")
         attempts = max(1, self._s.command_timeout_seconds // _TOOLS_POLL_SECONDS)
         for attempt in range(attempts):
@@ -327,3 +348,96 @@ class VmwareController:
                 if attempt < _COPY_ATTEMPTS - 1:
                     await self._sleep(_COPY_RETRY_SECONDS)
         raise VmwareError(f"{last} (after {_COPY_ATTEMPTS} attempts)")
+
+    async def hash_sample_in_guest(self, guest_path: str) -> str:
+        """Return the SHA-256 of the staged file as it exists in the guest.
+
+        The file is copied back to a host temporary file and hashed there, then the temporary
+        file is removed. This checks the bytes actually present in the guest without running
+        anything inside it. The caller compares the result with the uploaded sample's hash.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            host_copy = Path(tmp) / "guest-sample.bin"
+            await self._vmrun(
+                "copyFileFromGuestToHost",
+                self._s.win_vmx_path,
+                guest_path,
+                str(host_copy),
+                guest=True,
+                paths=(guest_path, str(host_copy)),
+            )
+            try:
+                return hashlib.sha256(host_copy.read_bytes()).hexdigest()
+            except OSError:
+                raise VmwareError("the sample copied back from the guest could not be read") from None
+
+    async def fetch_guest_telemetry(self, guest_path: str, max_bytes: int) -> bytes:
+        """Read the collector's telemetry export from the guest, refusing anything too large.
+
+        The export is copied to a host temporary file first; its size is checked there before it
+        is read, so an unexpectedly large file is not loaded into memory. The caller parses the
+        bytes. A missing export is a `VmwareError`; the engine records it as a coverage gap.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            host_copy = Path(tmp) / "guest-telemetry.jsonl"
+            await self._vmrun(
+                "copyFileFromGuestToHost",
+                self._s.win_vmx_path,
+                guest_path,
+                str(host_copy),
+                guest=True,
+                paths=(guest_path, str(host_copy)),
+            )
+            try:
+                size = host_copy.stat().st_size
+            except OSError:
+                raise VmwareError("the guest telemetry export could not be read") from None
+            if size > max_bytes:
+                raise VmwareError(
+                    f"the guest telemetry export is larger than the {max_bytes}-byte limit"
+                )
+            try:
+                return host_copy.read_bytes()
+            except OSError:
+                raise VmwareError("the guest telemetry export could not be read") from None
+
+    async def guest_file_exists(self, guest_path: str) -> bool:
+        """Whether the path exists in the guest. A plain "not found" is False, not an error.
+
+        Any other failure (VMware Tools not running, a refused login) is raised, so cleanup
+        cannot mistake an unreachable guest for an empty one.
+        """
+        try:
+            await self._vmrun(
+                "fileExistsInGuest",
+                self._s.win_vmx_path,
+                guest_path,
+                guest=True,
+                paths=(guest_path,),
+            )
+            return True
+        except VmwareError as exc:
+            text = str(exc).lower()
+            if any(marker in text for marker in ("not found", "does not exist", "no such file")):
+                return False
+            raise
+
+    async def remove_sample_from_guest(self, guest_path: str) -> bool:
+        """Delete the staged sample from the guest. Return False if it was already absent.
+
+        The deletion is confirmed with `fileExistsInGuest` before returning, so cleanup cannot
+        claim success while the sample is still there. Raises VmwareError when the guest cannot
+        be asked, the delete fails, or the file is still present afterwards.
+        """
+        if not await self.guest_file_exists(guest_path):
+            return False
+        await self._vmrun(
+            "deleteFileInGuest",
+            self._s.win_vmx_path,
+            guest_path,
+            guest=True,
+            paths=(guest_path,),
+        )
+        if await self.guest_file_exists(guest_path):
+            raise VmwareError("the staged sample is still present in the guest after deleteFileInGuest")
+        return True

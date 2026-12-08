@@ -13,14 +13,13 @@
  * as plain text. It always says that a failed run has no verdict and is never reported as clean.
  * This page decides nothing about the sample; it only displays what the backend returned.
  */
-import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Power, XOctagon } from 'lucide-react';
-import { analysesApi } from '../../api/analyses.js';
+import { ArrowLeft, XOctagon } from 'lucide-react';
 import { useAnalysis } from './useAnalysis.js';
 import AnalysisResultView from './AnalysisResultView.jsx';
 import ProgressPanel from './components/ProgressPanel.jsx';
 import SampleMetadata from './components/SampleMetadata.jsx';
+import StopVmButton from './components/StopVmButton.jsx';
 import { Card, CardHeader, ErrorBanner, Spinner } from '../../components/ui.jsx';
 import { stageLabel } from '../../lib/format.js';
 
@@ -40,49 +39,14 @@ function FailedPanel({ analysis }) {
         <p className="text-xs text-slate-400">
           No result was produced, so there is no verdict. A failed run is never reported as clean.
         </p>
+        {analysis.vm_quarantined ? (
+          <p className="rounded-lg border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200/80">
+            The sandbox VM is quarantined. Use “Stop VM” to force it off and clear the quarantine before
+            another dynamic run.
+          </p>
+        ) : null}
       </div>
     </Card>
-  );
-}
-
-function StopVmButton({ analysisId }) {
-  const [stopping, setStopping] = useState(false);
-  const [feedback, setFeedback] = useState(null);
-  const [failed, setFailed] = useState(false);
-
-  const stopVm = async () => {
-    setStopping(true);
-    setFeedback(null);
-    setFailed(false);
-    try {
-      const result = await analysesApi.stopVm(analysisId);
-      setFeedback(result.status === 'stopped' ? 'VM stopped.' : 'VM was already stopped.');
-    } catch (error) {
-      setFailed(true);
-      setFeedback(error.message || 'Could not stop the VM.');
-    } finally {
-      setStopping(false);
-    }
-  };
-
-  return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      <button
-        type="button"
-        onClick={stopVm}
-        disabled={stopping}
-        title="Gracefully shut down the analysis VM"
-        className="inline-flex items-center gap-2 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:cursor-wait disabled:opacity-60"
-      >
-        {stopping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />}
-        {stopping ? 'Stopping VM…' : 'Stop VM'}
-      </button>
-      {feedback ? (
-        <span role={failed ? 'alert' : 'status'} className={`text-xs ${failed ? 'text-rose-300' : 'text-emerald-300'}`}>
-          {feedback}
-        </span>
-      ) : null}
-    </div>
   );
 }
 

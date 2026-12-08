@@ -7,17 +7,27 @@ field names below (`dynamic_verdict`, `verdict_reasons`, `stop_reason`, `process
 
 What this version records:
 - `steps`: each successful VM step (restore snapshot, network check, start, wait for VMware
-  Tools, copy sample) with its start and end time. A failed step produces no result; the run
-  is marked failed with the step name in its error.
-- `environment`: the guest OS, the VM's file name without its folder, the snapshot name and the
-  path of the sample inside the guest. No host file system path is ever stored.
+  Tools, copy sample, verify the sample's SHA-256, the manual inspection window, optional guest
+  telemetry import, cleanup) with its start and end time. A failed step produces no result; the
+  run is marked failed with the step name in its error.
+- `inspection`: when the manual inspection window opened and was due to close, when it actually
+  ended, and whether it was stopped early. The sample is not executed during the window.
+- `environment`: the guest OS, the VM's file name without its folder, the snapshot name, the
+  path of the sample inside the guest and the VM's power state. No host file system path is ever
+  stored.
+- `telemetry`: the status of the optional guest Sysmon JSONL import (`collected`, `empty`,
+  `unavailable`, `not_configured`), its event count and categories, and the time range. A
+  missing export is a coverage gap, never "nothing happened".
+- `process_tree`, `network_analysis`, `artifacts`: built only from events the export actually
+  contains. When no export is imported they are empty, and no process is labelled as sample
+  lineage.
 - `dynamic_verdict` is always `inconclusive` and `coverage` lists what was not done, because the
   sample is not executed yet. No behaviour, process or network data is invented.
-- `cleanup_status` is `not_cleaned`: the VM is left running with the sample in it. The next
-  dynamic run restores the clean snapshot first.
+- `cleanup_status` is `clean` when the staged sample was removed and the VM powered off, or
+  `cleanup_failed` when that did not work (the VM is then quarantined until the stop-VM action
+  clears it). Older results may still say `not_cleaned`.
 
-Later phases add the executed behaviour, telemetry, process tree and the real verdict policy
-to this same document shape.
+Later phases add the controlled execution and verdict policy to this same document shape.
 """
 
 from __future__ import annotations
@@ -55,6 +65,30 @@ class DynamicCoverage(BaseModel):
     limitations: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class DynamicInspection(BaseModel):
+    """The manual inspection window: the VM was running with the staged sample available."""
+
+    started_at: datetime
+    expires_at: datetime
+    ended_at: datetime
+    planned_seconds: int
+    ended_early: bool = False
+
+
+class DynamicTelemetry(BaseModel):
+    """What happened when the optional guest Sysmon JSONL export was imported."""
+
+    status: Literal["collected", "empty", "unavailable", "not_configured"] = "not_configured"
+    source: str | None = None
+    event_count: int = 0
+    malformed_lines: int = 0
+    truncated: bool = False
+    categories: dict[str, int] = Field(default_factory=dict)
+    first_event_at: str | None = None
+    last_event_at: str | None = None
+    note: str | None = None
+
+
 class DynamicResult(BaseModel):
     schema_version: str = SCHEMA_VERSION
     analysis_id: str
@@ -65,9 +99,14 @@ class DynamicResult(BaseModel):
     stop_reason: str = "not_executed"
     processing_status: str = "not_applicable"
     cleanup_status: str = "not_cleaned"
+    inspection: DynamicInspection | None = None
+    telemetry: DynamicTelemetry | None = None
     environment: DynamicEnvironment
     steps: list[DynamicStep]
     coverage: DynamicCoverage
     findings: list[dict[str, Any]] = Field(default_factory=list)
+    process_tree: dict[str, Any] = Field(default_factory=dict)
+    network_analysis: dict[str, Any] = Field(default_factory=dict)
+    artifacts: dict[str, list[Any]] = Field(default_factory=dict)
     started_at: datetime
     completed_at: datetime

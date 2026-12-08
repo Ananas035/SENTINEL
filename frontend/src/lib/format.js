@@ -108,7 +108,8 @@ export const MODE_META = {
   dynamic: {
     label: 'Dynamic analysis',
     short: 'Dynamic',
-    description: 'Restore and boot an isolated Windows VM, then stage the sample without executing it.',
+    description:
+      'Restore and boot an isolated Windows VM, stage and verify the sample, leave it running for a manual inspection window, then remove it and power the VM off without executing it.',
   },
 };
 
@@ -241,6 +242,8 @@ export const STAGE_LABELS = {
   starting_vm: 'Starting virtual machine',
   waiting_for_tools: 'Waiting for VMware Tools',
   staging_sample: 'Staging sample in guest',
+  inspection_window: 'Manual inspection window',
+  cleaning_up: 'Cleaning up sandbox',
   dynamic_complete: 'VM prepared',
   reporting: 'Generating report',
   engine_unavailable: 'Engine not installed',
@@ -259,6 +262,8 @@ const DYNAMIC_STEPS = [
   'starting_vm',
   'waiting_for_tools',
   'staging_sample',
+  'inspection_window',
+  'cleaning_up',
   'dynamic_complete',
 ];
 

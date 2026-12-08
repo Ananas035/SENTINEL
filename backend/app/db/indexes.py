@@ -8,6 +8,8 @@ database itself so they hold even if application code has a bug:
 - static_results and dynamic_results: unique (analysis_id, result_revision). Reprocessing a run
   adds a new revision and never overwrites an old one.
 - reports: unique (analysis_id, report_revision), same idea.
+- dynamic_events: unique (analysis_id, event_key) so re-importing an export is a no-op, and an
+  (analysis_id, category) index for filtering one run's telemetry by event type.
 
 If you add a query that filters or sorts on a new field, add its index here.
 """
@@ -43,4 +45,12 @@ async def ensure_indexes(db) -> None:
         [("analysis_id", ASCENDING), ("report_revision", DESCENDING)],
         unique=True,
         name="uniq_report_revision",
+    )
+    await db[c.DYNAMIC_EVENTS].create_index(
+        [("analysis_id", ASCENDING), ("event_key", ASCENDING)],
+        unique=True,
+        name="uniq_analysis_event",
+    )
+    await db[c.DYNAMIC_EVENTS].create_index(
+        [("analysis_id", ASCENDING), ("category", ASCENDING)], name="by_analysis_category"
     )
