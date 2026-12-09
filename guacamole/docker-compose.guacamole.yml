@@ -7,13 +7,14 @@
 #                                               |
 #                                          guacd (this container)
 #                                               |
-#                                          VNC (host.docker.internal:5900)
+#                                          VNC (host.docker.internal:5901)
 #                                               |
 #                                          VMware Workstation headless VM
 #
-# Start:   docker-compose -f docker-compose.guacamole.yml up -d   (or `docker compose ...` on Compose v2)
-# Logs:    docker-compose -f docker-compose.guacamole.yml logs -f guacd
-# Stop:    docker-compose -f docker-compose.guacamole.yml down
+# Run these commands from the repository root.
+# Start:   docker compose -f guacamole/docker-compose.guacamole.yml up -d
+# Logs:    docker compose -f guacamole/docker-compose.guacamole.yml logs -f guacd
+# Stop:    docker compose -f guacamole/docker-compose.guacamole.yml down
 
 services:
   guacd:

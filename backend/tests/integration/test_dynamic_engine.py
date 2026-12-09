@@ -273,6 +273,7 @@ def test_copy_failure_after_retries_fails_the_run(dynamic_client, vm):
     doc = finish(dynamic_client(stub))
     assert doc["status"] == "failed" and doc["error"].startswith("copy_sample_to_guest:")
     assert stub.commands.count("copyFileFromHostToGuest") == 5
+    assert stub.running is True  # failed staging left no sample in the guest
 
 
 def test_copy_is_reported_failed_if_guest_verification_fails(dynamic_client, vm):
@@ -352,8 +353,8 @@ def test_nat_adapter_is_refused_and_the_vm_is_powered_off(dynamic_client, vm):
     stub = VmrunStub(str(vmx))
     doc = finish(dynamic_client(stub))
     assert doc["status"] == "failed" and "network_not_isolated" in doc["error"]
-    # never started, never copied; the network check and the emergency cleanup power it off
-    assert stub.commands == ["revertToSnapshot", "stop", "fileExistsInGuest", "list"]
+    # never started, never copied; only the network check powers it off
+    assert stub.commands == ["revertToSnapshot", "stop"]
 
 
 def test_incomplete_settings_fail_with_the_names_of_the_missing_ones(dynamic_client, vm):

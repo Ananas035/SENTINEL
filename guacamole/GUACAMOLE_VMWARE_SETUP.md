@@ -15,8 +15,8 @@ Browser (React + guacamole-common-js)
 FastAPI Backend (backend/app/engines/dynamic/guacamole.py)
    │  TCP 127.0.0.1:4822 (Guacamole protocol; VNC password stays on backend)
    ▼
-guacd container (docker-compose.guacamole.yml, port 127.0.0.1:4822)
-   │  VNC / RFB (host.docker.internal:5900)
+guacd container (guacamole/docker-compose.guacamole.yml, port 127.0.0.1:4822)
+   │  VNC / RFB (host.docker.internal:5901)
    ▼
 VMware Workstation headless VM (vmware-vmx process, nogui, RemoteDisplay.vnc)
 ```
@@ -50,17 +50,18 @@ Open your VM's `.vmx` file (for example `D:\VMs\win10\win10.vmx`) in a text edit
 
 ```ini
 RemoteDisplay.vnc.enabled = "TRUE"
-RemoteDisplay.vnc.port = "5900"
-RemoteDisplay.vnc.password = "s3nt1n3l"
+RemoteDisplay.vnc.port = "5901"
+RemoteDisplay.vnc.password = "1234"
 ```
 
 > **Important VNC password limit (8 characters max):**
 > Standard RFB/VNC authentication used by VMware Workstation and `guacd` **truncates passwords at 8 characters**. Use an 8-character password (e.g. `s3nt1n3l`) and put the **exact same value** in `GUAC_VNC_PASSWORD` inside `backend/.env`.
 
 > **Binding IP (`RemoteDisplay.vnc.ip`) when using Docker Desktop on Windows:**
-> - By default, VMware listens on `0.0.0.0:5900` (all local interfaces) if `RemoteDisplay.vnc.ip` is omitted, which allows Docker's `host.docker.internal:5900` to reach it.
-> - **Do NOT leave port `5900` exposed to your LAN/Wi-Fi!** Add a Windows Firewall rule blocking inbound `5900` from remote IPs (keep only localhost + Docker/WSL subnet), or bind `RemoteDisplay.vnc.ip` to your Docker/vEthernet host IP if needed.
-> - If you run `guacd` natively on the same OS (without Docker), you can safely set `RemoteDisplay.vnc.ip = "127.0.0.1"` and `GUAC_VNC_HOST=127.0.0.1`.
+> - With the `.vmx` lines above, VMware VNC uses port `5901`. If `RemoteDisplay.vnc.ip` is omitted, VMware may listen on all host interfaces.
+> - Do **not** expose VNC to your LAN/Wi-Fi. Bind VNC to the host interface Docker uses, or keep Windows Firewall's default inbound block and allow only the exact Docker/WSL source address or subnet. Do not allow broad private ranges such as `192.168.0.0/16`.
+> - To inspect the WSL adapter address and prefix, run `Get-NetIPAddress -InterfaceAlias "vEthernet (WSL)" -AddressFamily IPv4`. Use only the specific Docker/WSL range that reaches this host.
+> - If you run `guacd` natively on the same OS (without Docker), set `RemoteDisplay.vnc.ip = "127.0.0.1"` and `GUAC_VNC_HOST=127.0.0.1`.
 
 ### 2.3 Take a Clean Snapshot (Fast Warm Snapshot vs Cold Snapshot)
 
@@ -78,38 +79,31 @@ Every dynamic run starts by calling `vmrun revertToSnapshot`. You have two optio
 From the repository root:
 
 ```powershell
-docker-compose -f docker-compose.guacamole.yml up -d
+docker compose -f guacamole/docker-compose.guacamole.yml up -d
 ```
 
 Verify the container is healthy and listening on loopback port `4822`:
 
 ```powershell
-docker-compose -f docker-compose.guacamole.yml ps
+docker compose -f guacamole/docker-compose.guacamole.yml ps
 Test-NetConnection 127.0.0.1 -Port 4822
 ```
 
 ### Verify Docker-to-VMware VNC Connectivity (Windows)
 
-Once a VM is running (or while testing VNC manually), verify that the `guacd` container can reach port `5900` on the Windows host:
+Once a VM is running (or while testing VNC manually), verify that the `guacd` container can reach port `5901` on the Windows host:
 
 ```powershell
-# On Windows host — confirm VMware VNC is listening on 5900:
-netstat -ano | Select-String ":5900"
+# On Windows host — confirm VMware VNC is listening on 5901:
+netstat -ano | Select-String ":5901"
 
-# From inside the guacd container — confirm host.docker.internal:5900 is reachable:
-docker exec sentinel-guacd sh -c "timeout 2 nc -zv host.docker.internal 5900"
+# From inside the guacd container — confirm host.docker.internal:5901 is reachable:
+docker exec sentinel-guacd sh -c "timeout 2 nc -zv host.docker.internal 5901"
 ```
 
-If `netstat` shows `127.0.0.1:5900` or `0.0.0.0:5900` listening on the host, **but** `nc -zv host.docker.internal 5900` times out from Docker:
-1. **Windows Defender Firewall** is blocking port `5900` from the WSL2/Docker virtual switch. Allow TCP `5900` ONLY from local/WSL subnets (PowerShell as Administrator):
-   ```powershell
-   New-NetFirewallRule -DisplayName "Sentinel VMware VNC (Docker WSL only)" `
-     -Direction Inbound -Protocol TCP -LocalPort 5900 `
-     -RemoteAddress 127.0.0.1,172.16.0.0/12,192.168.0.0/16 `
-     -Action Allow
-   ```
-   *(Tighten `-RemoteAddress` to your specific `vEthernet (WSL)` subnet if desired, and ensure public/guest profiles block `5900`.)*
-2. If you set `RemoteDisplay.vnc.ip = "127.0.0.1"` in `.vmx` and Docker Desktop (WSL2) cannot reach `127.0.0.1` via `host.docker.internal`, remove `RemoteDisplay.vnc.ip` (or set it to the host's WSL gateway IP) and keep the firewall rule scoped strictly to local/Docker subnets.
+If `netstat` shows `0.0.0.0:5901` listening on the host, **but** `nc -zv host.docker.internal 5901` times out from Docker, check Windows Defender Firewall. Keep inbound traffic blocked by default and add an allow rule only for the exact Docker/WSL source range that reaches this host. Do not allow broad private ranges: those can include other machines on your LAN.
+
+If you set `RemoteDisplay.vnc.ip = "127.0.0.1"` in `.vmx` and Docker Desktop cannot reach it via `host.docker.internal`, bind VMware VNC to the host's Docker-facing interface and keep the firewall allow rule scoped to Docker/WSL only.
 
 ---
 
@@ -152,7 +146,7 @@ GUAC_ENABLED=true
 GUAC_GUACD_HOST=127.0.0.1
 GUAC_GUACD_PORT=4822
 GUAC_VNC_HOST=host.docker.internal      # Use 127.0.0.1 if guacd runs natively outside Docker
-GUAC_VNC_PORT=5900                      # Must match RemoteDisplay.vnc.port in .vmx
+GUAC_VNC_PORT=5901                      # Must match RemoteDisplay.vnc.port in .vmx
 GUAC_VNC_PASSWORD=s3nt1n3l              # Must match RemoteDisplay.vnc.password in .vmx (max 8 chars)
 GUAC_DISABLE_CLIPBOARD=true             # Keeps clipboard isolated between browser and guest
 GUAC_READ_ONLY=false                    # Interactive mouse/keyboard enabled
@@ -220,9 +214,9 @@ Open `http://127.0.0.1:5173`, sign in, go to **New Analysis -> Dynamic**, upload
 
 | Symptom | Cause & Fix |
 |---|---|
-| Startup log shows `[MISSING] guacd` | `guacd` container is not running. Run `docker-compose -f docker-compose.guacamole.yml up -d`. |
+| Startup log shows `[MISSING] guacd` | `guacd` container is not running. From the repository root, run `docker compose -f guacamole/docker-compose.guacamole.yml up -d`. |
 | Startup log shows `[MISSING] vm_vnc_vmx` | Your `.vmx` is missing `RemoteDisplay.vnc.enabled = "TRUE"` or `RemoteDisplay.vnc.port` doesn't match `GUAC_VNC_PORT`. Power off the VM, edit `.vmx`, and retake your snapshot if needed. |
-| Browser shows `VNC connection failed` / `guacd VNC connect failed` | 1) Confirm `GUAC_VNC_PASSWORD` matches `RemoteDisplay.vnc.password` and is `<= 8` chars. 2) Check `docker exec sentinel-guacd sh -c "timeout 2 nc -zv host.docker.internal 5900"` (Windows Firewall may be blocking port `5900` from WSL2). |
+| Browser shows `VNC connection failed` / `guacd VNC connect failed` | 1) Confirm `GUAC_VNC_PASSWORD` matches `RemoteDisplay.vnc.password` and is `<= 8` chars. 2) Check `docker exec sentinel-guacd sh -c "timeout 2 nc -zv host.docker.internal 5901"` (Windows Firewall may be blocking port `5901` from WSL2). |
 | `WS` handshake fails with 403/disconnect in browser dev console | Ensure `APP_CORS_ORIGINS` in `backend/.env` includes `http://127.0.0.1:5173` (or open the exact URL listed there), and ensure `frontend/vite.config.js` has `ws: true` under `/api`. |
 | Live snapshot still takes long or fails `network_not_isolated` | Your `.vmx` inside the snapshot had NAT/Bridged enabled. Switch the adapter to Host-only, save, power on, and retake the clean snapshot. |
 | `VNC` screen shows black or old resolution | Click **Reconnect** in the VNC toolbar or resize the browser window; `Ctrl+Alt+Del` is also available in the toolbar. |

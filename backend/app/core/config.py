@@ -23,6 +23,7 @@ instead of using os.environ directly, so values are typed and easy to replace in
 
 from __future__ import annotations
 
+import ntpath
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -211,7 +212,19 @@ class VmwareSettings(_Group):
     @field_validator("guest_sample_dir")
     @classmethod
     def _clean_guest_dir(cls, value: str) -> str:
-        return value.strip().rstrip("\\/")
+        value = value.strip()
+        if not value or value.startswith("#"):
+            return ""
+        marker = value.find("#")
+        if marker > 0 and value[marker - 1].isspace():
+            value = value[:marker].strip()
+        if not value:
+            return ""
+        normalized = ntpath.normpath(value.replace("/", "\\"))
+        drive, tail = ntpath.splitdrive(normalized)
+        if not drive or not tail.startswith("\\"):
+            raise ValueError("VMWARE_GUEST_SAMPLE_DIR must be an absolute Windows path")
+        return normalized
 
     @property
     def sample_dir(self) -> str:

@@ -111,6 +111,10 @@ def test_missing_engine_is_unavailable_never_zero_detections(tmp_path):
     assert out.record.status == "unavailable" and out.record.required and out.error
 
 
+def test_die_analyzer_timeout_has_headroom_over_tool_timeout():
+    assert DieAnalyzer().timeout(StaticSettings(die_timeout_seconds=120)) == 150
+
+
 def test_skipped_for_non_executables_with_reason(tmp_path):
     out = run(StaticSettings(diec_path=str(tmp_path / "x")), file_type="pdf")
     assert out.record.status == "skipped" and out.record.required is False

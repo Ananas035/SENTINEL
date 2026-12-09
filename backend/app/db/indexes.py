@@ -16,41 +16,83 @@ If you add a query that filters or sorts on a new field, add its index here.
 
 from __future__ import annotations
 
+import logging
+
 from pymongo import ASCENDING, DESCENDING
+from pymongo.errors import OperationFailure
 
 from app.db import collections as c
 
+log = logging.getLogger(__name__)
+
+# MongoDB error codes for conflicting index names, options, or key specs.
+_INDEX_CONFLICT_CODES = (85, 86)
+
+
+async def _ensure_index(
+    collection,
+    keys: list[tuple[str, int]],
+    *,
+    name: str,
+    **options,
+) -> None:
+    """Create an index, replacing any conflicting legacy index on the same keys or name."""
+    try:
+        await collection.create_index(keys, name=name, **options)
+    except OperationFailure as exc:
+        if exc.code not in _INDEX_CONFLICT_CODES:
+            raise
+        existing = await collection.index_information()
+        target_keys = list(keys)
+        for existing_name, info in existing.items():
+            if existing_name == "_id_":
+                continue
+            if existing_name == name or info.get("key") == target_keys:
+                log.warning(
+                    "replacing_conflicting_index",
+                    extra={
+                        "collection": collection.name,
+                        "old_name": existing_name,
+                        "new_name": name,
+                    },
+                )
+                await collection.drop_index(existing_name)
+        await collection.create_index(keys, name=name, **options)
+
 
 async def ensure_indexes(db) -> None:
-    await db[c.USERS].create_index([("email", ASCENDING)], unique=True, name="uniq_email")
+    await _ensure_index(db[c.USERS], [("email", ASCENDING)], unique=True, name="uniq_email")
 
-    await db[c.SAMPLES].create_index([("sha256", ASCENDING)], unique=True, name="uniq_sha256")
+    await _ensure_index(db[c.SAMPLES], [("sha256", ASCENDING)], unique=True, name="uniq_sha256")
 
     analyses = db[c.ANALYSES]
-    await analyses.create_index([("analysis_id", ASCENDING)], unique=True, name="uniq_analysis_id")
-    await analyses.create_index(
-        [("owner_id", ASCENDING), ("created_at", DESCENDING)], name="owner_recent"
+    await _ensure_index(analyses, [("analysis_id", ASCENDING)], unique=True, name="uniq_analysis_id")
+    await _ensure_index(
+        analyses, [("owner_id", ASCENDING), ("created_at", DESCENDING)], name="owner_recent"
     )
-    await analyses.create_index([("sample_id", ASCENDING)], name="by_sample")
-    await analyses.create_index([("status", ASCENDING)], name="by_status")
+    await _ensure_index(analyses, [("sample_id", ASCENDING)], name="by_sample")
+    await _ensure_index(analyses, [("status", ASCENDING)], name="by_status")
 
     # One document per (analysis, revision): reprocessing adds a revision, never overwrites.
     for name in (c.STATIC_RESULTS, c.DYNAMIC_RESULTS):
-        await db[name].create_index(
+        await _ensure_index(
+            db[name],
             [("analysis_id", ASCENDING), ("result_revision", DESCENDING)],
             unique=True,
             name="uniq_analysis_revision",
         )
-    await db[c.REPORTS].create_index(
+    await _ensure_index(
+        db[c.REPORTS],
         [("analysis_id", ASCENDING), ("report_revision", DESCENDING)],
         unique=True,
         name="uniq_report_revision",
     )
-    await db[c.DYNAMIC_EVENTS].create_index(
+    await _ensure_index(
+        db[c.DYNAMIC_EVENTS],
         [("analysis_id", ASCENDING), ("event_key", ASCENDING)],
         unique=True,
         name="uniq_analysis_event",
     )
-    await db[c.DYNAMIC_EVENTS].create_index(
-        [("analysis_id", ASCENDING), ("category", ASCENDING)], name="by_analysis_category"
+    await _ensure_index(
+        db[c.DYNAMIC_EVENTS], [("analysis_id", ASCENDING), ("category", ASCENDING)], name="by_analysis_category"
     )

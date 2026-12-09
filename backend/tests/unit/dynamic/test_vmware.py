@@ -95,6 +95,22 @@ def test_guest_sample_dir_trailing_slash_is_removed():
     assert VmwareSettings(guest_sample_dir="C:\\Samples\\\\").guest_sample_dir == "C:\\Samples"
 
 
+def test_guest_sample_dir_forward_slashes_are_normalized():
+    s = VmwareSettings(guest_sample_dir="C:/Users/analyst/Desktop/")
+    assert s.sample_dir == "C:\\Users\\analyst\\Desktop"
+
+
+def test_guest_sample_dir_comment_only_value_uses_the_default():
+    s = VmwareSettings(guest_user="analyst", guest_sample_dir="# optional guest sample folder")
+    assert s.guest_sample_dir == ""
+    assert s.sample_dir == "C:\\Users\\analyst\\Desktop"
+
+
+def test_guest_sample_dir_strips_an_inline_comment():
+    s = VmwareSettings(guest_sample_dir="C:/Samples # optional guest folder")
+    assert s.sample_dir == "C:\\Samples"
+
+
 def test_sample_goes_to_the_guest_users_desktop_unless_a_folder_is_set():
     assert VmwareSettings(guest_user="analyst").sample_dir == "C:\\Users\\analyst\\Desktop"
     assert VmwareSettings(guest_user="analyst", guest_sample_dir="C:\\Samples").sample_dir == "C:\\Samples"
@@ -241,7 +257,8 @@ async def test_copy_sends_the_guest_login_before_the_command(settings, tmp_path)
 
 async def test_copy_retries_then_succeeds(settings, tmp_path):
     vm, stub = make(settings, fail_on={"copyFileFromHostToGuest": ([1, 1, 0], "Error: guest not ready")})
-    await vm.copy_sample_to_guest(tmp_path / "s", "C:\\x")
+    await vm.copy_sample_to_guest(tmp_path / "s", "C:/x")
+    assert stub.calls[0][-1] == "C:\\x"
     assert stub.commands == [
         "copyFileFromHostToGuest",
         "copyFileFromHostToGuest",
@@ -263,6 +280,22 @@ async def test_copy_does_not_retry_invalid_guest_credentials(settings, tmp_path)
     with pytest.raises(VmwareError, match="Invalid user name or password"):
         await vm.copy_sample_to_guest(tmp_path / "sample", "C:\\Users\\analyst\\Desktop\\sentinel_sample.exe")
     assert stub.commands == ["copyFileFromHostToGuest"]
+
+
+async def test_copy_repairs_a_missing_guest_staging_directory(settings, tmp_path):
+    vm, stub = make(
+        settings,
+        fail_on={"copyFileFromHostToGuest": ([1, 0], "Error: The file name is not valid")},
+        guest_directories={"C:\\", "C:\\Users", "C:\\Users\\analyst"},
+    )
+    await vm.copy_sample_to_guest(tmp_path / "sample", "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe")
+    assert stub.commands[:3] == [
+        "copyFileFromHostToGuest", "directoryExistsInGuest", "directoryExistsInGuest"
+    ]
+    assert stub.commands.count("directoryExistsInGuest") == 3
+    assert stub.commands[-3:] == [
+        "createDirectoryInGuest", "copyFileFromHostToGuest", "fileExistsInGuest"
+    ]
 
 
 async def test_copy_gives_up_after_five_attempts_without_leaking(settings, tmp_path):

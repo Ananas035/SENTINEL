@@ -64,7 +64,7 @@ Without them coverage is `partial` and the verdict becomes `insufficient_evidenc
 verdicts from the remaining evidence are still shown). That is intentional; nothing is faked.
 
 ## 3b. Dynamic analysis VM (VMware) & Guacamole VNC live console
-> **Guacamole + headless VMware VNC setup:** For step-by-step instructions on enabling VMware VNC, running `guacd` via Docker Compose, speeding up VM snapshots/startup/cleanup, and viewing the live headless VM in the browser, see **[GUACAMOLE_VMWARE_SETUP.md](GUACAMOLE_VMWARE_SETUP.md)**.
+> **Guacamole + headless VMware VNC setup:** For step-by-step instructions on enabling VMware VNC, running `guacd` via Docker Compose, speeding up VM snapshots/startup/cleanup, and viewing the live headless VM in the browser, see **[guacamole/GUACAMOLE_VMWARE_SETUP.md](guacamole/GUACAMOLE_VMWARE_SETUP.md)**.
 
 Today a dynamic run does exactly this: **restore the clean snapshot, start the Windows VM, copy the sample into it,
 verify the copy's SHA-256, leave it running for a manual inspection window (10 minutes by default), optionally import a

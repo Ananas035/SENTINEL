@@ -44,6 +44,7 @@ def _make_whitelist(
 
 
 def _make_packet(whitelist: GroundingWhitelist, findings: list | None = None) -> EvidencePacket:
+    packet_findings = findings if findings is not None else [{"finding_id": "f1", "description": "test"}]
     return EvidencePacket(
         analysis_id="a1",
         sample_id="s1",
@@ -57,8 +58,8 @@ def _make_packet(whitelist: GroundingWhitelist, findings: list | None = None) ->
             static_score_status="final",
         ),
         dynamic_verdict_reasons=[],
-        findings=findings or [{"finding_id": "f1", "description": "test"}],
-        prompt_findings=findings or [{"finding_id": "f1", "description": "test"}],
+        findings=packet_findings,
+        prompt_findings=packet_findings,
         static_raw={},
         dynamic_raw={},
         whitelist=whitelist,

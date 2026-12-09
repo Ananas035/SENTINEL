@@ -57,6 +57,7 @@ inside the guest. Quarantine is persisted, but the engine assumes one backend pr
 from __future__ import annotations
 
 import asyncio
+import ntpath
 import logging
 import re
 from datetime import UTC, datetime, timedelta
@@ -132,7 +133,7 @@ class DynamicEngine:
         sample = Path(analysis["storage_path"])
         if not sample.is_file():
             raise VmwareError("sample_missing: the stored sample file was not found")
-        guest_path = f"{self._s.sample_dir}\\{_guest_sample_filename(analysis)}"
+        guest_path = ntpath.join(self._s.sample_dir, _guest_sample_filename(analysis))
         expected_sha256 = analysis["sample_id"]
 
         steps: list[DynamicStep] = []
@@ -178,17 +179,19 @@ class DynamicEngine:
             except VmwareError as exc:
                 await self._quarantine(guest_path, f"the clean snapshot could not be restored ({exc})", analysis_id)
                 raise VmwareError(f"{exc}; the VM is quarantined until the stop-VM action clears it") from None
+            sample_staged = False
             try:
                 await step("reverting_snapshot", "network_check", self._vm.ensure_network_isolated(), "adapter is not NAT or bridged")
                 await step("starting_vm", "start_vm", self._vm.ensure_started())
                 await step("waiting_for_tools", "wait_for_vmware_tools", self._vm.wait_for_tools(), "VMware Tools running")
+                sample_staged = True
                 await step(
                     "staging_sample", "copy_sample_to_guest", self._vm.copy_sample_to_guest(sample, guest_path),
                     f"copied and verified at {guest_path}",
                 )
                 await step("staging_sample", "verify_sample_hash", verify_hash())
             except VmwareError:
-                await self._emergency_cleanup(guest_path, analysis_id)
+                await self._emergency_cleanup(guest_path, analysis_id, remove_sample=sample_staged)
                 raise
 
             # ---------------------------------------------------------- manual inspection window
@@ -450,19 +453,22 @@ class DynamicEngine:
         await self._vm_state.quarantine(reason, guest_path, analysis_id)
         log.warning("dynamic_vm_quarantined", extra={"reason": reason})
 
-    async def _emergency_cleanup(self, guest_path: str, analysis_id: str) -> None:
-        """Best-effort cleanup after a failed step; quarantine only if it does not work."""
+    async def _emergency_cleanup(
+        self, guest_path: str, analysis_id: str, *, remove_sample: bool = True
+    ) -> None:
+        """Remove any staged sample; leave a clean VM running and quarantine failed cleanup."""
         await self._close_vnc_sessions(analysis_id, reason="Sandbox emergency cleanup")
         reason = None
-        try:
-            await self._vm.remove_sample_from_guest(guest_path)
-        except VmwareError as exc:
-            reason = f"the staged sample could not be removed ({exc})"
-        try:
-            await self._vm.stop_vm(force=True)
-        except VmwareError as exc:
-            reason = reason or f"the VM could not be powered off ({exc})"
+        if remove_sample:
+            try:
+                await self._vm.remove_sample_from_guest(guest_path)
+            except VmwareError as exc:
+                reason = f"the staged sample could not be removed ({exc})"
         if reason:
+            try:
+                await self._vm.stop_vm(force=True)
+            except VmwareError as exc:
+                reason = f"{reason}; the VM could not be powered off ({exc})"
             await self._vm_state.quarantine(reason, guest_path, analysis_id)
             log.warning("dynamic_vm_quarantined", extra={"reason": reason})
         else:

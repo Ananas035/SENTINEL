@@ -326,7 +326,7 @@ export default function SandboxScreen({
             </p>
             <p className="mt-1 text-xs leading-relaxed text-slate-400">
               {live
-                ? 'Set GUAC_ENABLED=true in backend/.env and start guacd (see GUACAMOLE_VMWARE_SETUP.md) to view and interact with the headless VM here.'
+                ? 'Set GUAC_ENABLED=true in backend/.env and start guacd (see guacamole/GUACAMOLE_VMWARE_SETUP.md) to view and interact with the headless VM here.'
                 : guacamoleEnabled
                   ? 'The inspection window ended, the staged sample was removed, and the VM was powered off.'
                   : 'This run restores and boots the VM, stages and verifies the sample, then removes it and powers the VM off.'}

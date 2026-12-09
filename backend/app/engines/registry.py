@@ -82,7 +82,7 @@ def log_guacamole_tools(settings: Settings) -> None:
         return
     lines, required_missing = _table(rows)
     summary = (
-        "Fix the Guacamole/VNC settings above (see GUACAMOLE_VMWARE_SETUP.md) before opening live VNC."
+        "Fix the Guacamole/VNC settings above (see guacamole/GUACAMOLE_VMWARE_SETUP.md in the repository) before opening live VNC."
         if required_missing
         else "Guacamole VNC live console is ready."
     )

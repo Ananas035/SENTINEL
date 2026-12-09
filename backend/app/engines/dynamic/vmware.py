@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import ntpath
 import os
 import re
 import subprocess
@@ -324,7 +325,12 @@ class VmwareController:
         )
 
     async def copy_sample_to_guest(self, host_path: Path, guest_path: str) -> None:
+        guest_path = ntpath.normpath(guest_path.replace("/", "\\"))
+        drive, tail = ntpath.splitdrive(guest_path)
+        if not drive or not tail.startswith("\\"):
+            raise VmwareError("guest sample path must be an absolute Windows path")
         last: VmwareError | None = None
+        staging_dir_repaired = False
         for attempt in range(_COPY_ATTEMPTS):
             try:
                 await self._vmrun(
@@ -346,10 +352,46 @@ class VmwareController:
             except VmwareError as exc:
                 if "invalid user name or password" in str(exc).lower():
                     raise
+                if "file name is not valid" in str(exc).lower() and not staging_dir_repaired:
+                    staging_dir_repaired = True
+                    try:
+                        await self._ensure_guest_directory(ntpath.dirname(guest_path))
+                    except VmwareError as repair_error:
+                        raise VmwareError(
+                            f"{exc}; guest staging directory could not be prepared ({repair_error})"
+                        ) from None
+                    continue
                 last = exc
                 if attempt < _COPY_ATTEMPTS - 1:
                     await self._sleep(self._s.copy_retry_seconds)
         raise VmwareError(f"{last} (after {_COPY_ATTEMPTS} attempts)")
+
+    async def _ensure_guest_directory(self, guest_dir: str) -> None:
+        """Create missing guest path components, checking each parent before creating its child."""
+        guest_dir = ntpath.normpath(guest_dir.replace("/", "\\"))
+        drive, tail = ntpath.splitdrive(guest_dir)
+        if not drive or not tail.startswith("\\"):
+            raise VmwareError("guest staging directory must be an absolute Windows path")
+        current = drive + "\\"
+        for part in (p for p in tail.split("\\") if p):
+            current = ntpath.join(current, part)
+            try:
+                await self._vmrun(
+                    "directoryExistsInGuest",
+                    self._s.win_vmx_path,
+                    current,
+                    guest=True,
+                    paths=(current,),
+                )
+            except VmwareError:
+                # createDirectoryInGuest creates one level; build parents from the drive down.
+                await self._vmrun(
+                    "createDirectoryInGuest",
+                    self._s.win_vmx_path,
+                    current,
+                    guest=True,
+                    paths=(current,),
+                )
 
     async def hash_sample_in_guest(self, guest_path: str) -> str:
         """Return the SHA-256 of the staged file as it exists in the guest.

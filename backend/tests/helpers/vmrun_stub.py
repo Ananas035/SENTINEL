@@ -40,6 +40,7 @@ class VmrunStub:
         guest_file_bytes: bytes | None = None,
         guest_file_content: dict[str, bytes] | None = None,
         guest_missing: set[str] | None = None,
+        guest_directories: set[str] | None = None,
     ) -> None:
         self.vmx_path = vmx_path
         self.tools = list(tools)
@@ -49,6 +50,11 @@ class VmrunStub:
         self.guest_file_bytes = guest_file_bytes
         self.guest_file_content = dict(guest_file_content or {})
         self.guest_missing = set(guest_missing or {})
+        self.guest_directories = set(
+            {"C:\\", "C:\\Users\\analyst\\Desktop"}
+            if guest_directories is None
+            else guest_directories
+        )
         self.copied_bytes: bytes | None = None
         self.guest_files: set[str] = set()
         self.calls: list[list[str]] = []
@@ -86,6 +92,13 @@ class VmrunStub:
         if command == "fileExistsInGuest":
             if argv[-1] not in self.guest_files and argv[-1] not in self.guest_file_content:
                 return VmrunResult(1, "Error: The file was not found in the guest")
+        if command == "directoryExistsInGuest" and argv[-1] not in self.guest_directories:
+            return VmrunResult(1, "Error: The directory was not found in the guest")
+        if command == "createDirectoryInGuest":
+            parent = str(Path(argv[-1]).parent)
+            if parent not in self.guest_directories:
+                return VmrunResult(1, "Error: A file was not found")
+            self.guest_directories.add(argv[-1])
         if command == "deleteFileInGuest":
             if argv[-1] not in self.guest_files and argv[-1] not in self.guest_file_content:
                 return VmrunResult(1, "Error: The file was not found in the guest")

@@ -182,6 +182,10 @@ class DieAnalyzer(Analyzer):
     required_for = frozenset({"pe", "elf"})
     _EXEC = frozenset({"pe", "elf"})
 
+    def timeout(self, settings: StaticSettings) -> float:
+        # Leave room for run_tool() to report and clean up a timed-out diec process.
+        return settings.die_timeout_seconds + 30
+
     def applicable(self, file_type: str) -> bool:
         return file_type in self._EXEC
 
