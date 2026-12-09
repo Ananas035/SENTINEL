@@ -7,10 +7,14 @@ Routes (all under /api/analyses, all require a signed-in user):
 - GET ""                   list the current user's runs, newest first (limit 1 to 200).
 - GET "/{analysis_id}"     one run with its status, stage and results.
 - GET "/{analysis_id}/report"  the generated report for that run.
+- POST "/{analysis_id}/continue-vm"  end the manual inspection window early and advance: go
+                           through the fail-closed execution preflight when execution is
+                           enabled, otherwise straight to cleanup. It never executes a sample
+                           when execution is disabled and never resumes a stale window.
 - POST "/{analysis_id}/stop-vm"  stop the sandbox VM: during a manual inspection window it
-                           ends the window and runs the same cleanup as expiry; for a
-                           completed/failed dynamic run it powers the VM off and clears a
-                           quarantine (force-stopping the VM when one is set).
+                           ends the window, removes the sample and powers the VM off without
+                           executing; for a completed/failed dynamic run it powers the VM off
+                           and clears a quarantine (force-stopping the VM when one is set).
 
 These functions are thin: they pass the request to `AnalysisService`, which does the
 validation, storage and ownership checks. A user can only see their own runs; the owner id
@@ -69,6 +73,11 @@ async def get_report(analysis_id: str, user: CurrentUser, service: AnalysisServi
 @router.post("/{analysis_id}/report")
 async def generate_report(analysis_id: str, user: CurrentUser, service: AnalysisServiceDep):
     return await service.generate_report(analysis_id, user["user_id"])
+
+
+@router.post("/{analysis_id}/continue-vm")
+async def continue_vm(analysis_id: str, user: CurrentUser, service: AnalysisServiceDep):
+    return await service.continue_vm(analysis_id, user["user_id"])
 
 
 @router.post("/{analysis_id}/stop-vm")

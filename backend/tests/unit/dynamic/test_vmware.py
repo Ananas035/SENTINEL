@@ -25,11 +25,13 @@ import pytest
 
 from app.core.config import VmwareSettings
 from app.engines.dynamic.vmware import (
+    _CLEAR_READ_ONLY_SCRIPT,
     VmwareController,
     VmwareError,
     VmrunTimeoutError,
     config_problems,
     default_runner,
+    guest_unreachable,
     network_problem,
     read_vmx,
     tool_report,
@@ -289,6 +291,21 @@ async def test_hash_sample_in_guest_reads_the_copy_back_and_hashes_it(settings):
     assert not Path(stub.calls[0][-1]).exists()  # the host temp file is removed
 
 
+async def test_hash_sample_in_guest_accepts_samples_larger_than_the_script_cap(settings):
+    content = b"x" * (9 * 1024 * 1024)
+    expected = hashlib.sha256(content).hexdigest()
+    vm, _ = make(settings, guest_file_bytes=content)
+
+    assert await vm.hash_sample_in_guest("C:\\Users\\analyst\\Desktop\\big.exe") == expected
+
+
+async def test_hash_guest_file_honours_an_explicit_size_limit(settings):
+    vm, _ = make(settings, guest_file_bytes=b"y" * 64)
+    with pytest.raises(VmwareError) as exc:
+        await vm.hash_guest_file("C:\\Sentinel\\collector\\launch-sample.ps1", max_bytes=32)
+    assert "larger than the 32-byte limit" in str(exc.value)
+
+
 async def test_hash_sample_in_guest_reports_a_failed_copy_without_leaking(settings):
     vm, _ = make(
         settings,
@@ -335,6 +352,109 @@ async def test_remove_sample_from_guest_deletes_only_when_present(settings):
     vm2, stub2 = make(settings)  # nothing staged: the "not found" answer is not an error
     assert await vm2.remove_sample_from_guest(guest_path) is False
     assert stub2.commands == ["fileExistsInGuest"]
+
+
+async def test_remove_sample_clears_a_read_only_attribute_and_retries_once(settings):
+    """The staged copy inherits the host sample's read-only flag; Windows refuses to delete it."""
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, stub = make(
+        settings,
+        fail_on={"deleteFileInGuest": ([1, 0], "Error: Access is denied")},
+    )
+    stub.guest_files.add(guest_path)
+
+    assert await vm.remove_sample_from_guest(guest_path) is True
+    assert stub.commands == [
+        "fileExistsInGuest",
+        "deleteFileInGuest",
+        "runProgramInGuest",
+        "deleteFileInGuest",
+        "fileExistsInGuest",
+    ]
+    attrib = next(call for call in stub.calls if VmrunStub.command_of(call) == "runProgramInGuest")
+    assert attrib[-2:] == [_CLEAR_READ_ONLY_SCRIPT, guest_path]
+    assert "attrib.exe" not in attrib  # direct `attrib -R` is a no-op through runProgramInGuest
+    assert guest_path not in stub.guest_files
+
+
+async def test_remove_sample_handles_the_exact_real_vmrun_read_only_message(settings):
+    """The real failure on the configured VM was phrased like this, not "Access is denied"."""
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, stub = make(
+        settings,
+        fail_on={"deleteFileInGuest": ([1, 0], "Error: You do not have access rights to this file")},
+    )
+    stub.guest_files.add(guest_path)
+
+    assert await vm.remove_sample_from_guest(guest_path) is True
+    assert stub.commands == [
+        "fileExistsInGuest",
+        "deleteFileInGuest",
+        "runProgramInGuest",
+        "deleteFileInGuest",
+        "fileExistsInGuest",
+    ]
+    attrib = next(call for call in stub.calls if VmrunStub.command_of(call) == "runProgramInGuest")
+    assert attrib[-2:] == [_CLEAR_READ_ONLY_SCRIPT, guest_path]
+    assert guest_path not in stub.guest_files
+
+
+async def test_remove_sample_retries_a_transient_refusal_after_clearing_read_only(settings):
+    """A scanner can hold the file briefly; the bounded retry must not give up on the first refusal."""
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, stub = make(
+        settings,
+        fail_on={"deleteFileInGuest": ([1, 1, 0], "Error: Access is denied")},
+    )
+    stub.guest_files.add(guest_path)
+
+    assert await vm.remove_sample_from_guest(guest_path) is True
+    assert stub.commands.count("deleteFileInGuest") == 3
+    assert guest_path not in stub.guest_files
+
+
+async def test_remove_sample_keeps_failing_when_the_guest_cannot_be_asked(settings):
+    """A powered-off guest is an error, never an empty guest: cleanup must not claim success."""
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, _ = make(
+        settings,
+        fail_on={"fileExistsInGuest": (1, "Error: The virtual machine is not powered on")},
+    )
+
+    with pytest.raises(VmwareError, match="not powered on"):
+        await vm.remove_sample_from_guest(guest_path)
+
+
+def test_guest_unreachable_only_matches_power_and_tools_states():
+    assert guest_unreachable("vmrun fileExistsInGuest failed: Error: The virtual machine is not powered on")
+    assert guest_unreachable("Error: VMware Tools are not running in the guest")
+    # A refused login or a refused delete is a real failure and must keep the quarantine.
+    assert not guest_unreachable("Error: Invalid user name or password for the guest")
+    assert not guest_unreachable("Error: You do not have access rights to this file")
+
+
+def test_read_only_clear_is_a_fixed_property_write_not_a_quoted_switch():
+    """Real VM: `attrib.exe -R` through runProgramInGuest exits 0 but leaves the flag set."""
+    assert "IsReadOnly" in _CLEAR_READ_ONLY_SCRIPT
+    assert "attrib" not in _CLEAR_READ_ONLY_SCRIPT.lower()
+    assert "$args[0]" in _CLEAR_READ_ONLY_SCRIPT  # the path is an argv, never interpolated
+
+
+async def test_remove_sample_reports_when_read_only_cannot_be_cleared(settings):
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm, stub = make(
+        settings,
+        fail_on={
+            "deleteFileInGuest": (1, "Error: Access is denied"),
+            "runProgramInGuest": (1, "Error: The operation was canceled"),
+        },
+    )
+    stub.guest_files.add(guest_path)
+
+    with pytest.raises(VmwareError) as exc:
+        await vm.remove_sample_from_guest(guest_path)
+    assert "read-only attribute could not be cleared" in str(exc.value)
+    assert guest_path in stub.guest_files  # still there: cleanup must not claim success
 
 
 async def test_remove_sample_fails_if_the_file_is_still_present_after_delete(settings):
@@ -428,3 +548,87 @@ def test_real_runner_timeout_does_not_wait_for_child_inheriting_output_handles()
 def test_real_runner_reports_a_missing_executable(tmp_path):
     with pytest.raises(VmwareError, match="could not be started"):
         default_runner([str(tmp_path / "no-such-vmrun")], 5)
+
+
+# ------------------------------------------------------------------ controlled execution helpers
+def test_execution_enabled_requires_guest_telemetry_path(settings):
+    exec_settings = settings.model_copy(update={"execution_enabled": True, "guest_telemetry_path": ""})
+    problems = config_problems(exec_settings)
+    assert any("VMWARE_GUEST_TELEMETRY_PATH" in p for p in problems)
+    rows = {name: problem for name, _, problem in tool_report(exec_settings)}
+    assert rows["guest_telemetry"] == "VMWARE_GUEST_TELEMETRY_PATH is not set"
+
+
+def test_verify_vm_identity_checks_display_name_and_uuid(settings, paths):
+    paths[1].write_text(
+        'displayName = "Sentinel-Win10"\n'
+        'uuid.bios = "56 4d 12 34-56 78"\n'
+        'ethernet0.present = "TRUE"\nethernet0.connectionType = "hostonly"\n'
+    )
+    vm, _ = make(settings.model_copy(update={"expected_vm_name": "Sentinel-Win10", "expected_vm_uuid": "56 4d 12 34-56 78"}))
+    ident = vm.verify_vm_identity()
+    assert ident["display_name"] == "Sentinel-Win10"
+
+    bad_name, _ = make(settings.model_copy(update={"expected_vm_name": "OtherVM"}))
+    with pytest.raises(VmwareError, match="vm_identity_mismatch"):
+        bad_name.verify_vm_identity()
+
+    bad_uuid, _ = make(settings.model_copy(update={"expected_vm_uuid": "00 00"}))
+    with pytest.raises(VmwareError, match="vm_identity_mismatch"):
+        bad_uuid.verify_vm_identity()
+
+
+async def test_verify_snapshot_exists_checks_list_snapshots(settings):
+    vm, stub = make(settings, snapshots=["other", "clean"])
+    await vm.verify_snapshot_exists()
+    assert stub.commands == ["listSnapshots"]
+
+    vm_missing, _ = make(settings, snapshots=["other"])
+    with pytest.raises(VmwareError, match="snapshot_missing"):
+        await vm_missing.verify_snapshot_exists()
+
+
+async def test_run_guest_powershell_passes_fixed_non_shell_argv(settings):
+    vm, stub = make(settings)
+    await vm.run_guest_powershell(r"C:\Sentinel\collector\preflight-check.ps1", "-ReportPath", r"C:\Sentinel\run\preflight.json")
+    assert stub.commands == ["runProgramInGuest"]
+    call = stub.calls[0]
+    assert call[7:15] == [
+        "runProgramInGuest",
+        settings.win_vmx_path,
+        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+    ]
+    assert call[15:] == [
+        r"C:\Sentinel\collector\preflight-check.ps1",
+        "-ReportPath",
+        r"C:\Sentinel\run\preflight.json",
+    ]
+
+
+async def test_list_and_kill_guest_processes(settings):
+    vm, stub = make(
+        settings,
+        guest_processes=[
+            {"pid": 100, "owner": "analyst", "cmd": "explorer.exe"},
+            {"pid": 4242, "owner": "analyst", "cmd": "SENTINEL-sample.exe"},
+        ],
+    )
+    procs = await vm.list_guest_processes()
+    assert [p["pid"] for p in procs] == [100, 4242]
+    await vm.kill_guest_process(4242)
+    after = await vm.list_guest_processes()
+    assert [p["pid"] for p in after] == [100]
+
+
+async def test_probe_targets_are_scrubbed_from_errors(settings):
+    s = settings.model_copy(update={"host_isolation_probe_targets": "192.168.50.1:445"})
+    vm, _ = make(s, fail_on={"runProgramInGuest": (1, "Error: connect 192.168.50.1:445 failed")})
+    with pytest.raises(VmwareError) as exc:
+        await vm.run_guest_program("cmd.exe")
+    assert "192.168.50.1" not in str(exc.value)
+    assert "<probe_target>" in str(exc.value)

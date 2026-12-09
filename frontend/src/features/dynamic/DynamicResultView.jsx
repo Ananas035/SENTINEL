@@ -1,8 +1,10 @@
 /**
- * Result page for VM preparation: the clean snapshot is restored, the guest is booted, the
- * sample is staged and verified, left running for a manual inspection window, optionally imports
- * a reviewed Sysmon JSONL export the guest collector wrote, then removes the sample and powers
- * the VM off. The sample is never executed by Sentinel. Live desktop access is not implemented.
+ * Result page for a dynamic run: the clean snapshot is restored, the guest is booted, the sample
+ * is staged and verified, and a manual inspection window opens. When execution is enabled and
+ * the operator explicitly finishes the inspection (or auto-execute is explicitly enabled), the
+ * fail-closed preflight runs and the sample may be executed; otherwise it is removed without
+ * being executed. Optional Sysmon JSONL telemetry is imported, then the sample is removed and the
+ * VM is powered off. Live desktop access is not implemented.
  *
  * Opened by AnalysisResultView with the analysis object (prop: analysis), whose
  * dynamic_result field holds the backend's result. Layout, top to bottom: VerdictHeader, the
@@ -15,17 +17,17 @@
  * missing import is shown as a coverage gap, not as "nothing happened". This mode never shows or
  * mixes in any static verdict. The Report tab shows "No report" when the backend generated none.
  *
- * Known limit: controlled execution and Guacamole/VNC access are not implemented.
+ * Known limit: live desktop access (Guacamole/VNC) is not implemented.
  */
 import { useState, useCallback } from 'react';
-import { Braces, Crosshair, FileText, Files, GitBranch, ListChecks, Network, Radar, Sparkles } from 'lucide-react';
-import { EmptyState, Tabs } from '../../components/ui.jsx';
+import { Braces, Crosshair, FileText, Files, GitBranch, ListChecks, Network, Radar, ShieldAlert, Sparkles } from 'lucide-react';
+import { Badge, Card, EmptyState, Tabs } from '../../components/ui.jsx';
 import JsonViewer from '../../components/JsonViewer.jsx';
 import ReportPanel from '../report/ReportPanel.jsx';
 import EvidenceGraphCard from '../report/EvidenceGraphCard.jsx';
 import SampleMetadata from '../analysis/components/SampleMetadata.jsx';
 import { analysesApi } from '../../api/analyses.js';
-import { formatDateTime } from '../../lib/format.js';
+import { formatDateTime, titleCase } from '../../lib/format.js';
 import VerdictHeader from './components/VerdictHeader.jsx';
 import SandboxScreen from './components/SandboxScreen.jsx';
 import ProcessTree from './components/ProcessTree.jsx';
@@ -35,6 +37,30 @@ import ArtifactsTab from './components/ArtifactsTab.jsx';
 import MitreTab from './components/MitreTab.jsx';
 import CoverageTab from './components/CoverageTab.jsx';
 
+const INSPECTION_END_LABELS = {
+  expired: 'ended at expiry',
+  manual_stop: 'stopped by the operator without execution',
+  manual_continue: 'continued by the operator',
+  auto_continue: 'expired with automatic execution explicitly enabled',
+};
+
+function inspectionEndLabel(reason) {
+  return INSPECTION_END_LABELS[reason] || 'closed';
+}
+
+function statusTone(status) {
+  if (status === 'passed' || status === 'clean' || status === 'collected' || status === 'completed' || status === 'exited') {
+    return 'safe';
+  }
+  if (status === 'blocked' || status === 'failed' || status === 'cleanup_failed') {
+    return 'danger';
+  }
+  if (status === 'timed_out' || status === 'stopped' || status === 'empty' || status === 'unavailable') {
+    return 'warn';
+  }
+  return 'muted';
+}
+
 export default function DynamicResultView({ analysis, onRefresh }) {
   const result = analysis.dynamic_result;
   const [tab, setTab] = useState('behavior');
@@ -42,6 +68,11 @@ export default function DynamicResultView({ analysis, onRefresh }) {
   const [generatingReport, setGeneratingReport] = useState(false);
   const [reportError, setReportError] = useState(null);
   const findings = result.findings || [];
+  const preflight = result.preflight;
+  const execution = result.execution;
+  const executed = Boolean(execution && execution.status !== 'not_executed');
+  const telemetry = result.telemetry;
+  const cleanup = result.cleanup;
 
   const handleGenerateReport = useCallback(async () => {
     setGeneratingReport(true);
@@ -60,17 +91,139 @@ export default function DynamicResultView({ analysis, onRefresh }) {
     <div className="space-y-6">
       <VerdictHeader analysis={analysis} />
 
+      {analysis.vm_quarantined ? (
+        <div className="flex items-start gap-3 rounded-xl border border-rose-500/30 bg-rose-500/[0.08] px-5 py-4 text-sm text-rose-200">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+          <div>
+            <p className="font-semibold">Sandbox VM is quarantined</p>
+            <p className="mt-0.5 text-xs text-rose-200/80">
+              Later dynamic runs are blocked until you use “Stop VM” above to force-stop the guest and clear the quarantine.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <Card className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Safety preflight</p>
+            <Badge tone={statusTone(preflight?.status || 'not_run')}>{titleCase(preflight?.status || 'not_run')}</Badge>
+          </div>
+          <p className="mt-2 text-xs text-slate-300">
+            {preflight?.isolation_verified
+              ? 'Guest isolation, VM identity, powered-off snapshot, and tooling verified.'
+              : preflight?.blocked_reason || 'Execution preflight did not run.'}
+          </p>
+          {preflight?.checks?.length ? (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {preflight.checks.map((chk) => (
+                <Badge key={chk.name} tone={statusTone(chk.status)}>{chk.name}</Badge>
+              ))}
+            </div>
+          ) : null}
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Sample execution</p>
+            <Badge tone={statusTone(execution?.status || 'not_executed')}>
+              {titleCase(execution?.status || 'not_executed')}
+            </Badge>
+          </div>
+          <dl className="mt-2 space-y-1 text-xs text-slate-300">
+            <div>
+              <span className="text-slate-500">Stop reason: </span>
+              <span className="font-mono text-slate-200">{result.stop_reason || 'not_executed'}</span>
+            </div>
+            {execution?.pid ? (
+              <div>
+                <span className="text-slate-500">Process: </span>
+                <span className="font-mono text-slate-200">
+                  PID {execution.pid} ({execution.process_name || 'unknown'})
+                </span>
+              </div>
+            ) : null}
+            {execution?.launched_at ? (
+              <div>
+                <span className="text-slate-500">Launched: </span>
+                <span>{formatDateTime(execution.launched_at)}</span>
+              </div>
+            ) : null}
+            {execution?.termination_attempted || execution?.termination_confirmed !== null && execution?.termination_confirmed !== undefined ? (
+              <div>
+                <span className="text-slate-500">Termination confirmed: </span>
+                <span>{execution.termination_confirmed ? 'Yes' : 'No'}</span>
+              </div>
+            ) : null}
+          </dl>
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Telemetry import</p>
+            <Badge tone={statusTone(telemetry?.status || 'not_configured')}>
+              {titleCase(telemetry?.status || 'not_configured')}
+            </Badge>
+          </div>
+          <dl className="mt-2 space-y-1 text-xs text-slate-300">
+            <div>
+              <span className="text-slate-500">Events: </span>
+              <span className="font-mono text-slate-200">{telemetry?.event_count ?? 0}</span>
+              {telemetry?.truncated ? <span className="ml-1 text-amber-300">(truncated)</span> : null}
+            </div>
+            {telemetry?.note ? <p className="text-slate-400">{telemetry.note}</p> : null}
+          </dl>
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Cleanup &amp; quarantine</p>
+            <Badge tone={statusTone(result.cleanup_status)}>{titleCase(result.cleanup_status)}</Badge>
+          </div>
+          <dl className="mt-2 space-y-1 text-xs text-slate-300">
+            <div>
+              <span className="text-slate-500">VM state: </span>
+              <span className="font-mono text-slate-200">{result.environment?.vm_state || 'unknown'}</span>
+            </div>
+            {cleanup ? (
+              <div>
+                <span className="text-slate-500">Sample / artifacts removed: </span>
+                <span>
+                  {cleanup.sample_removed ? 'Yes' : 'No'} / {cleanup.artifacts_removed === false ? 'No' : 'Yes'}
+                </span>
+              </div>
+            ) : null}
+            {cleanup?.detail ? <p className="text-slate-400">{cleanup.detail}</p> : null}
+          </dl>
+        </Card>
+      </div>
+
       {result.inspection ? (
         <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-5 py-4">
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-            Manual inspection window
+            Pre-execution manual inspection window
           </p>
           <p className="mt-1 text-sm text-slate-300">
             The sample was staged and verified, then left available from{' '}
             {formatDateTime(result.inspection.started_at)} until{' '}
-            {formatDateTime(result.inspection.expires_at)}
-            {result.inspection.ended_early ? ' (stopped early)' : ' (ended at expiry)'}. It was not
-            executed.
+            {formatDateTime(result.inspection.expires_at)} (
+            {inspectionEndLabel(result.inspection.ended_reason)}).
+            {executed ? '' : ' It was not executed.'}
+          </p>
+        </div>
+      ) : null}
+
+      {result.post_execution_inspection ? (
+        <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-5 py-4">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+            Post-execution manual inspection window
+          </p>
+          <p className="mt-1 text-sm text-slate-300">
+            The guest was left running from{' '}
+            {formatDateTime(result.post_execution_inspection.started_at)} until{' '}
+            {formatDateTime(result.post_execution_inspection.expires_at)} (
+            {inspectionEndLabel(result.post_execution_inspection.ended_reason)}), then the sample
+            and artifacts were removed and the VM powered off.
           </p>
         </div>
       ) : null}
@@ -97,7 +250,7 @@ export default function DynamicResultView({ analysis, onRefresh }) {
 
       {tab === 'behavior' ? (
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
-          <BehaviorTab findings={findings} />
+          <BehaviorTab findings={findings} execution={execution} />
           <SampleMetadata analysis={analysis} />
         </div>
       ) : null}

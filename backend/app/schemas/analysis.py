@@ -53,9 +53,9 @@ class AnalysisOut(AnalysisListItem):
     dynamic_result: dict[str, Any] | None = None
     evidence_graph: dict[str, Any] | None = None
     report: dict[str, Any] | None = None
-    # Present while this run owns an open manual inspection window. It is not part of the
-    # stored result because the result is only written after cleanup.
+    # Present while this run owns an open manual inspection window or active sample execution.
     vm_inspection: dict[str, Any] | None = None
+    vm_execution: dict[str, Any] | None = None
     # The sandbox VM is quarantined and will refuse new dynamic runs until the stop-VM action
     # recovers it. This is VM-wide, so it can be true on any analysis of any mode.
     vm_quarantined: bool = False

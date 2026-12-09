@@ -1,0 +1,77 @@
+<Sysmon schemaversion="4.90">
+  <!--
+    SENTINEL minimal reviewed Sysmon configuration for Windows dynamic analysis.
+    Captures only the event types consumed by backend/app/engines/dynamic/telemetry.py:
+      - EventID 1:  Process Create
+      - EventID 3:  Network Connect
+      - EventID 5:  Process Terminate
+      - EventID 11: File Create
+      - EventID 12/13/14: Registry Object/Value/Rename
+      - EventID 22: DNS Query
+    Noisy high-volume event types (ImageLoad, ProcessAccess, RawAccessRead, etc.) are
+    explicitly excluded so exports remain bounded within VMWARE_TELEMETRY_MAX_EVENTS.
+  -->
+  <HashAlgorithms>md5,sha256</HashAlgorithms>
+  <CheckRevocation>false</CheckRevocation>
+  <DnsLookup>false</DnsLookup>
+
+  <EventFiltering>
+    <!-- 1: Process Create (include all except Sentinel collector helper noise if needed) -->
+    <RuleGroup name="ProcessCreate" groupRelation="or">
+      <ProcessCreate onmatch="exclude">
+        <CommandLine condition="contains">export-sysmon.ps1</CommandLine>
+        <CommandLine condition="contains">preflight-check.ps1</CommandLine>
+      </ProcessCreate>
+    </RuleGroup>
+
+    <!-- 5: Process Terminate -->
+    <RuleGroup name="ProcessTerminate" groupRelation="or">
+      <ProcessTerminate onmatch="exclude" />
+    </RuleGroup>
+
+    <!-- 3: Network Connect -->
+    <RuleGroup name="NetworkConnect" groupRelation="or">
+      <NetworkConnect onmatch="exclude" />
+    </RuleGroup>
+
+    <!-- 11: File Create (exclude Sysmon/Windows Event Log and Sentinel collector output) -->
+    <RuleGroup name="FileCreate" groupRelation="or">
+      <FileCreate onmatch="exclude">
+        <TargetFilename condition="begin with">C:\Sentinel\telemetry\</TargetFilename>
+        <TargetFilename condition="begin with">C:\Sentinel\run\</TargetFilename>
+        <TargetFilename condition="begin with">C:\Windows\System32\winevt\Logs\</TargetFilename>
+        <TargetFilename condition="begin with">C:\Windows\Prefetch\</TargetFilename>
+      </FileCreate>
+    </RuleGroup>
+
+    <!-- 12, 13, 14: Registry Events -->
+    <RuleGroup name="RegistryEvent" groupRelation="or">
+      <RegistryEvent onmatch="exclude">
+        <TargetObject condition="begin with">HKLM\System\CurrentControlSet\Services\bam\</TargetObject>
+      </RegistryEvent>
+    </RuleGroup>
+
+    <!-- 22: DNS Query -->
+    <RuleGroup name="DnsQuery" groupRelation="or">
+      <DnsQuery onmatch="exclude" />
+    </RuleGroup>
+
+    <!-- Explicitly suppress unused noisy event classes -->
+    <RuleGroup name="Suppressed" groupRelation="or">
+      <FileCreateTime onmatch="include" />
+      <ProcessAccess onmatch="include" />
+      <RawAccessRead onmatch="include" />
+      <ImageLoad onmatch="include" />
+      <CreateRemoteThread onmatch="include" />
+      <DriverLoad onmatch="include" />
+      <PipeEvent onmatch="include" />
+      <WmiEvent onmatch="include" />
+      <FileDelete onmatch="include" />
+      <ClipboardChange onmatch="include" />
+      <ProcessTampering onmatch="include" />
+      <FileBlockExecutable onmatch="include" />
+      <FileBlockShredding onmatch="include" />
+      <FileExecutableDetected onmatch="include" />
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>

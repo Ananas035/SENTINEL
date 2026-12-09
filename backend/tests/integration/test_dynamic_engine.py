@@ -170,6 +170,43 @@ def test_manual_stop_does_not_clean_up_twice(dynamic_client, vm):
     assert stub.commands.count("deleteFileInGuest") == deletes
 
 
+def test_finish_inspection_and_continue_never_executes_when_execution_is_disabled(dynamic_client, vm):
+    settings, vmx = vm
+    longer = settings.model_copy(update={"inspection_seconds": 30})
+    stub = VmrunStub(str(vmx))
+    client = dynamic_client(stub, vmware_settings=longer)
+    created = upload(client, mode="dynamic", name=SAMPLE_NAME).json()
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+
+    waiting = wait_for(
+        client,
+        created["analysis_id"],
+        lambda d: d.get("stage") == "inspection_window" and d.get("vm_inspection"),
+        timeout=10,
+    )
+    inspection = waiting["vm_inspection"]
+    assert inspection["execution_enabled"] is False
+    assert inspection["auto_execute_after_inspection"] is False
+    assert inspection["phase"] == "pre_execution"
+
+    response = client.post(f"/api/analyses/{created['analysis_id']}/continue-vm")
+    assert response.status_code == 200 and response.json() == {"status": "continuing"}
+
+    done = wait_for(client, created["analysis_id"], lambda d: d["status"] == "completed", timeout=10)
+    result = done["dynamic_result"]
+    assert result["inspection"]["ended_reason"] == "manual_continue"
+    assert result["inspection"]["ended_early"] is True
+    assert result["execution"]["status"] == "not_executed"
+    assert result["cleanup_status"] == "clean"
+    assert "runProgramInGuest" not in stub.commands  # nothing was launched
+    assert guest_path not in stub.guest_files and stub.running is False
+
+    # The run has finished: asking again is a clear 409, not a second cleanup or a launch.
+    again = client.post(f"/api/analyses/{created['analysis_id']}/continue-vm")
+    assert again.status_code == 409
+    assert "nothing to continue" in again.json()["detail"]
+
+
 def test_restart_during_inspection_quarantines_the_vm_until_recovery(settings, db, tmp_path):
     vmrun = tmp_path / "vmrun.exe"
     vmrun.write_text("")
@@ -344,6 +381,80 @@ def test_stop_vm_endpoint_gracefully_stops_the_sandbox(dynamic_client, vm):
     assert response.status_code == 200 and response.json() == {"status": "stopped"}
     assert stub.commands[-3:] == ["list", "stop", "list"]
     assert stub.calls[-2][-1] == "soft"
+
+
+def test_stop_vm_keeps_the_quarantine_until_the_staged_sample_is_gone(dynamic_client, vm, db):
+    """Recovery is not allowed to report success while the guest file is still there."""
+    _, vmx = vm
+    stub = VmrunStub(
+        str(vmx),
+        fail_on={
+            "deleteFileInGuest": (1, "Error: You do not have access rights to this file"),
+            "runProgramInGuest": (1, "Error: The operation was canceled"),
+        },
+    )
+    client = dynamic_client(stub)
+    doc = finish(client)
+    assert doc["dynamic_result"]["cleanup_status"] == "cleanup_failed"
+    state = asyncio.run(DynamicVmRepository(db).get())
+    assert state["state"] == "quarantined"
+    guest_path = doc["dynamic_result"]["environment"]["guest_sample_path"]
+    assert guest_path in stub.guest_files
+
+    # Repeated clicks retry the same cleanup and must not clear the flag while the file remains.
+    for _ in range(2):
+        refused = client.post(f"/api/analyses/{doc['analysis_id']}/stop-vm")
+        assert refused.status_code == 502
+        assert refused.json()["error"] == "vm_stop_failed"
+        assert "stays quarantined" in refused.json()["detail"]
+        assert asyncio.run(DynamicVmRepository(db).get())["state"] == "quarantined"
+        assert guest_path in stub.guest_files
+
+    # The guest-side problem is resolved: the same action verifies the file is gone and clears it.
+    stub.fail_on.clear()
+    ok = client.post(f"/api/analyses/{doc['analysis_id']}/stop-vm")
+    assert ok.status_code == 200
+    assert guest_path not in stub.guest_files
+    assert asyncio.run(DynamicVmRepository(db).get())["state"] == "idle"
+
+    # Idempotent: another stop after recovery is a no-op, not a failure or a reopened session.
+    again = client.post(f"/api/analyses/{doc['analysis_id']}/stop-vm")
+    assert again.status_code == 200 and again.json() == {"status": "already_stopped"}
+
+
+def test_stop_vm_recovery_of_a_powered_off_guest_requires_the_clean_snapshot(db, vm, make_client):
+    """An unreachable guest cannot be inspected; the snapshot the next run restores must exist."""
+    vmware_settings, vmx = vm
+    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
+    vm_state = DynamicVmRepository(db)
+    asyncio.run(vm_state.quarantine("the staged sample could not be removed (test)", guest_path))
+
+    stub = VmrunStub(
+        str(vmx),
+        snapshots=["other"],
+        fail_on={"fileExistsInGuest": (1, "Error: The virtual machine is not powered on")},
+    )
+    engine = DynamicEngine(
+        vmware_settings, ResultRepository(db), AnalysisRepository(db), vm_state,
+        controller=VmwareController(vmware_settings, runner=stub, sleep=no_sleep),
+        events=DynamicEventRepository(db),
+    )
+    client = make_client(engines={AnalysisMode.DYNAMIC: engine})
+    client.post("/api/auth/register", json={"name": "A", "email": "a@example.com", "password": USER_PASSWORD})
+    created = upload(client, mode="dynamic", name=SAMPLE_NAME).json()
+    blocked = wait_for(client, created["analysis_id"], lambda d: d["status"] == "failed", timeout=10)
+    assert blocked["error"].startswith("vm_quarantined")
+
+    refused = client.post(f"/api/analyses/{created['analysis_id']}/stop-vm")
+    assert refused.status_code == 502
+    assert "clean snapshot is unusable" in refused.json()["detail"]
+    assert asyncio.run(vm_state.get())["state"] == "quarantined"
+
+    stub.snapshots = ["clean-base"]
+    ok = client.post(f"/api/analyses/{created['analysis_id']}/stop-vm")
+    assert ok.status_code == 200 and ok.json() == {"status": "already_stopped"}
+    assert asyncio.run(vm_state.get())["state"] == "idle"
+    assert "revertToSnapshot" not in stub.commands  # recovery never discards the VM disk
 
 
 def test_nat_adapter_is_refused_and_the_vm_is_powered_off(dynamic_client, vm):

@@ -12,16 +12,21 @@ import { ListChecks } from 'lucide-react';
 import { Badge, Card, CardHeader, EmptyState } from '../../../components/ui.jsx';
 import { SEVERITY_ORDER, SEVERITY_TONE } from '../dynamicMeta.js';
 
-export default function BehaviorTab({ findings = [] }) {
+export default function BehaviorTab({ findings = [], execution = null }) {
   const sorted = [...findings].sort(
     (a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9),
   );
   if (!sorted.length) {
+    const executed = execution && execution.status !== 'not_executed';
     return (
       <EmptyState
         icon={ListChecks}
-        title="No behaviour observed"
-        description="The sample was staged and verified in the VM but not executed, and it was removed during cleanup, so no behavioural telemetry was collected. This is not evidence that the sample is harmless."
+        title={executed ? 'No behavioral findings recorded' : 'No behaviour observed'}
+        description={
+          executed
+            ? 'Controlled execution completed, but behavioral rule scoring and network verdict gates are not implemented yet. Review the Process Tree, Network, Artifacts, and Coverage tabs; absence of findings is not evidence that the sample is harmless.'
+            : 'The sample was staged and verified in the VM but not executed, and it was removed during cleanup, so no behavioural telemetry was collected. This is not evidence that the sample is harmless.'
+        }
       />
     );
   }

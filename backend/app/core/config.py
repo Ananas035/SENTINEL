@@ -183,15 +183,39 @@ class VmwareSettings(_Group):
     command_timeout_seconds: int = Field(default=180, gt=0)  # one vmrun command (revert, start, copy)
     tools_timeout_seconds: int = Field(default=180, gt=0)  # waiting for VMware Tools after power-on
     # After the sample is staged and verified, leave the VM running this long for manual
-    # inspection. The sample is never executed; it is removed when the window ends.
+    # inspection. In both modes the sample is available but has not been executed yet. The
+    # operator can finish early and continue, stop and clean up, or let the window expire.
     inspection_seconds: int = Field(default=600, gt=0)
+    # Controlled automatic sample execution inside the isolated Windows guest.
+    # MUST stay False until real-VM network isolation, guest tooling, and cleanup/recovery
+    # have been verified with concrete evidence.
+    execution_enabled: bool = False
+    # When execution is enabled, the staged sample waits in the manual inspection window. At
+    # expiry it is executed only when this is explicitly true; otherwise it is removed and the
+    # VM is powered off without running. The "finish inspection and continue" action always
+    # proceeds to the fail-closed preflight and then execution.
+    auto_execute_after_inspection: bool = False
+    # Optional second inspection window after controlled execution and before cleanup.
+    post_execution_inspection_seconds: int = Field(default=0, ge=0)
+    guest_script_timeout_seconds: int = Field(default=60, gt=0)
+    process_poll_seconds: int = Field(default=3, gt=0)
+    guest_tools_dir: str = "C:\\Sentinel"
+    guest_preflight_script: str = ""
+    guest_collector_script: str = ""
+    guest_launcher_script: str = ""
+    guest_work_dir: str = ""
+    expected_vm_name: str = ""
+    expected_vm_uuid: str = ""
+    require_powered_off_snapshot: bool = True
+    require_non_admin_guest: bool = True
+    host_isolation_probe_targets: str = ""
     # Optional guest event telemetry. The reviewed guest collector writes a Sysmon JSONL export
     # to this path; empty disables import. Sentinel only reads the file, it never runs it.
     guest_telemetry_path: str = ""
     telemetry_max_bytes: int = Field(default=32 * 1024 * 1024, gt=0)
     telemetry_max_events: int = Field(default=10_000, gt=0)
 
-    @field_validator("guest_telemetry_path")
+    @field_validator("guest_telemetry_path", "expected_vm_name", "expected_vm_uuid", "host_isolation_probe_targets")
     @classmethod
     def _clean_guest_path(cls, value: str) -> str:
         return value.strip()
@@ -205,7 +229,14 @@ class VmwareSettings(_Group):
         path = Path(value)
         return str(path if path.is_absolute() else (BACKEND_DIR / path).resolve())
 
-    @field_validator("guest_sample_dir")
+    @field_validator(
+        "guest_sample_dir",
+        "guest_tools_dir",
+        "guest_preflight_script",
+        "guest_collector_script",
+        "guest_launcher_script",
+        "guest_work_dir",
+    )
     @classmethod
     def _clean_guest_dir(cls, value: str) -> str:
         return value.strip().rstrip("\\/")
@@ -214,6 +245,30 @@ class VmwareSettings(_Group):
     def sample_dir(self) -> str:
         """Where the sample is copied inside the guest: the setting, else the guest user's Desktop."""
         return self.guest_sample_dir or f"C:\\Users\\{self.guest_user}\\Desktop"
+
+    @property
+    def tools_dir(self) -> str:
+        return self.guest_tools_dir or "C:\\Sentinel"
+
+    @property
+    def preflight_script_path(self) -> str:
+        return self.guest_preflight_script or f"{self.tools_dir}\\collector\\preflight-check.ps1"
+
+    @property
+    def collector_script_path(self) -> str:
+        return self.guest_collector_script or f"{self.tools_dir}\\collector\\export-sysmon.ps1"
+
+    @property
+    def launcher_script_path(self) -> str:
+        return self.guest_launcher_script or f"{self.tools_dir}\\collector\\launch-sample.ps1"
+
+    @property
+    def work_dir(self) -> str:
+        return self.guest_work_dir or f"{self.tools_dir}\\run"
+
+    @property
+    def probe_targets_list(self) -> list[str]:
+        return _csv(self.host_isolation_probe_targets)
 
 
 class StaticSettings(_Group):

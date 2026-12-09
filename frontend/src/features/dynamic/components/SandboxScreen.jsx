@@ -4,6 +4,7 @@
 import { MonitorPlay } from 'lucide-react';
 
 export default function SandboxScreen({ result }) {
+  const executed = result.execution && result.execution.status !== 'not_executed';
   return (
     <section className="card overflow-hidden">
       <div className="flex items-center justify-between border-b border-white/[0.08] bg-slate-950/40 px-4 py-2.5">
@@ -24,9 +25,9 @@ export default function SandboxScreen({ result }) {
           <MonitorPlay className="mx-auto h-10 w-10 text-slate-500" />
           <p className="mt-3 text-sm font-medium text-slate-200">VM desktop unavailable in browser</p>
           <p className="mt-1 text-xs leading-relaxed text-slate-400">
-            This run restores and boots the VM, stages and verifies the sample, then removes it and
-            powers the VM off without launching it. Guacamole/VNC access and telemetry collection are
-            not configured yet.
+            {executed
+              ? 'This run verified safety preflight, executed the sample inside the guest under a bounded timeout, imported any Sysmon telemetry, and cleaned up. Live Guacamole/VNC streaming is not configured yet.'
+              : 'This run restores and boots the VM, stages and verifies the sample, then removes it and powers the VM off without launching it. Guacamole/VNC access is not configured yet.'}
           </p>
           {result.environment?.guest_sample_path ? (
             <p className="mt-3 break-all rounded-lg bg-slate-950/60 px-3 py-2 text-left font-mono text-[11px] text-slate-300">

@@ -41,6 +41,8 @@ async def meta(settings: SettingsDep) -> dict:
         "max_upload_bytes": settings.storage.max_upload_bytes,
         "dynamic": {
             "profiles": dyn.profiles,
+            "execution_enabled": settings.vmware.execution_enabled,
+            "inspection_seconds": settings.vmware.inspection_seconds,
             "observation_seconds": {
                 "default": dyn.observation_seconds_default,
                 "min": dyn.observation_seconds_min,

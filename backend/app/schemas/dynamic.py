@@ -66,13 +66,17 @@ class DynamicCoverage(BaseModel):
 
 
 class DynamicInspection(BaseModel):
-    """The manual inspection window: the VM was running with the staged sample available."""
+    """A manual inspection window: the VM was running with the staged sample available."""
 
     started_at: datetime
     expires_at: datetime
     ended_at: datetime
     planned_seconds: int
     ended_early: bool = False
+    # Why the window closed: expiry, the operator stopped/cleaned up, the operator finished and
+    # continued, or expiry explicitly continued because auto execution was enabled.
+    ended_reason: Literal["expired", "manual_stop", "manual_continue", "auto_continue"] = "expired"
+    phase: Literal["pre_execution", "post_execution"] = "pre_execution"
 
 
 class DynamicTelemetry(BaseModel):
@@ -89,6 +93,44 @@ class DynamicTelemetry(BaseModel):
     note: str | None = None
 
 
+class DynamicPreflightCheck(BaseModel):
+    name: str
+    status: Literal["passed", "failed", "blocked", "skipped"]
+    detail: str | None = None
+
+
+class DynamicPreflight(BaseModel):
+    status: Literal["passed", "blocked", "not_run"] = "not_run"
+    checked_at: datetime | None = None
+    blocked_reason: str | None = None
+    isolation_verified: bool = False
+    checks: list[DynamicPreflightCheck] = Field(default_factory=list)
+
+
+class DynamicExecution(BaseModel):
+    status: Literal["not_executed", "completed", "exited", "timed_out", "stopped", "failed"] = "not_executed"
+    launch_method: str | None = None
+    launched_at: datetime | None = None
+    ended_at: datetime | None = None
+    planned_seconds: int | None = None
+    stop_reason: str = "not_executed"
+    pid: int | None = None
+    process_name: str | None = None
+    guest_sample_path: str | None = None
+    termination_attempted: bool = False
+    termination_confirmed: bool | None = None
+    note: str | None = None
+
+
+class DynamicCleanup(BaseModel):
+    status: Literal["clean", "cleanup_failed", "not_cleaned"] = "not_cleaned"
+    sample_removed: bool | None = None
+    artifacts_removed: bool | None = None
+    vm_stopped: bool | None = None
+    quarantined: bool = False
+    detail: str | None = None
+
+
 class DynamicResult(BaseModel):
     schema_version: str = SCHEMA_VERSION
     analysis_id: str
@@ -99,7 +141,11 @@ class DynamicResult(BaseModel):
     stop_reason: str = "not_executed"
     processing_status: str = "not_applicable"
     cleanup_status: str = "not_cleaned"
+    preflight: DynamicPreflight | None = None
+    execution: DynamicExecution | None = None
+    cleanup: DynamicCleanup | None = None
     inspection: DynamicInspection | None = None
+    post_execution_inspection: DynamicInspection | None = None
     telemetry: DynamicTelemetry | None = None
     environment: DynamicEnvironment
     steps: list[DynamicStep]

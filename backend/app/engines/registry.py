@@ -64,7 +64,7 @@ def log_dynamic_tools(settings: Settings) -> None:
     summary = (
         "Dynamic runs will fail until the requirements above are fixed in .env."
         if required_missing
-        else "The dynamic VM settings are complete (not yet verified against the real VM)."
+        else "The dynamic VM settings are complete; each execution preflight still verifies identity, isolation, and tooling."
     )
     log.log(
         logging.WARNING if required_missing else logging.INFO,

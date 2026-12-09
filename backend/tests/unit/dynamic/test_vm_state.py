@@ -36,6 +36,37 @@ async def test_inspection_state_round_trips_and_clears(db):
     assert state["inspection_started_at"] is None and state["inspection_expires_at"] is None
 
 
+async def test_post_execution_inspection_keeps_execution_evidence_and_cleanup_paths(db):
+    repo = DynamicVmRepository(db)
+    start = datetime.now(UTC)
+    expires = start + timedelta(seconds=120)
+    await repo.begin_execution(
+        "analysis-3",
+        "C:\\sample.exe",
+        start,
+        expires,
+        cleanup_paths=["C:\\Sentinel\\run\\preflight.json"],
+    )
+    await repo.set_execution_process("analysis-3", 4242, "SENTINEL-sample")
+
+    post = start + timedelta(seconds=121)
+    await repo.begin_post_execution_inspection(
+        "analysis-3",
+        "C:\\sample.exe",
+        post,
+        post + timedelta(seconds=30),
+        cleanup_paths=["C:\\Sentinel\\run\\preflight.json"],
+    )
+
+    state = await repo.get()
+    assert state["state"] == "inspecting"
+    assert state["execution_started_at"] is not None
+    assert state["execution_pid"] == 4242
+    assert state["execution_process_name"] == "SENTINEL-sample"
+    assert state["cleanup_paths"] == ["C:\\Sentinel\\run\\preflight.json"]
+    assert state["inspection_started_at"] is not None
+
+
 async def test_quarantine_round_trips_and_clears(db):
     repo = DynamicVmRepository(db)
     await repo.quarantine("the staged sample could not be removed", "C:\\x", "analysis-2")

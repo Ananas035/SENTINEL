@@ -109,7 +109,7 @@ export const MODE_META = {
     label: 'Dynamic analysis',
     short: 'Dynamic',
     description:
-      'Restore and boot an isolated Windows VM, stage and verify the sample, leave it running for a manual inspection window, then remove it and power the VM off without executing it.',
+      'Restore and boot an isolated Windows VM, stage and verify the sample, run preflight/execution or manual inspection, collect Sysmon telemetry if configured, then clean up and power the VM off.',
   },
 };
 
@@ -242,9 +242,13 @@ export const STAGE_LABELS = {
   starting_vm: 'Starting virtual machine',
   waiting_for_tools: 'Waiting for VMware Tools',
   staging_sample: 'Staging sample in guest',
+  execution_preflight: 'Running safety preflight',
+  starting_collector: 'Starting guest collector',
+  executing_sample: 'Executing sample in guest',
+  collecting_telemetry: 'Collecting guest telemetry',
   inspection_window: 'Manual inspection window',
   cleaning_up: 'Cleaning up sandbox',
-  dynamic_complete: 'VM prepared',
+  dynamic_complete: 'Dynamic run complete',
   reporting: 'Generating report',
   engine_unavailable: 'Engine not installed',
   completed: 'Completed',
@@ -267,13 +271,36 @@ const DYNAMIC_STEPS = [
   'dynamic_complete',
 ];
 
+const DYNAMIC_EXECUTION_STEPS = [
+  'dynamic_analysis',
+  'vm_prepare',
+  'reverting_snapshot',
+  'starting_vm',
+  'waiting_for_tools',
+  'staging_sample',
+  'inspection_window',
+  'execution_preflight',
+  'starting_collector',
+  'executing_sample',
+  'collecting_telemetry',
+  'cleaning_up',
+  'dynamic_complete',
+];
+
 const STATIC_STEPS = ['static_analysis', 'static_complete'];
 
-export function stepsForMode(mode) {
+export function stepsForMode(mode, analysis = null) {
   const steps = ['queued', 'starting'];
   if (mode === 'static') steps.push(...STATIC_STEPS);
   if (mode === 'dynamic') {
-    steps.push(...DYNAMIC_STEPS, 'completed');
+    const isExecFlow = Boolean(
+      analysis?.vm_execution ||
+        analysis?.vm_inspection?.execution_enabled ||
+        ['execution_preflight', 'starting_collector', 'executing_sample', 'collecting_telemetry'].includes(
+          analysis?.stage,
+        ),
+    );
+    steps.push(...(isExecFlow ? DYNAMIC_EXECUTION_STEPS : DYNAMIC_STEPS), 'completed');
     return steps;
   }
   steps.push('reporting', 'completed');

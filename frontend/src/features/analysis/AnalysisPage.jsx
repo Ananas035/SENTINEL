@@ -26,10 +26,11 @@ import { stageLabel } from '../../lib/format.js';
 function FailedPanel({ analysis }) {
   const [code, ...rest] = String(analysis.error || 'unknown_error').split(':');
   const message = rest.join(':').trim();
+  const isPreflightBlocked = code === 'preflight_blocked' || code === 'execution_blocked';
   return (
     <Card className="border-rose-400/30">
       <CardHeader
-        title="Analysis did not complete"
+        title={isPreflightBlocked ? 'Sample execution refused (fail-closed preflight)' : 'Analysis did not complete'}
         subtitle={`Stopped at: ${stageLabel(analysis.stage)}`}
         icon={XOctagon}
       />
@@ -37,7 +38,9 @@ function FailedPanel({ analysis }) {
         <p className="font-mono text-sm text-rose-200">{code}</p>
         {message ? <p className="text-sm text-slate-300">{message}</p> : null}
         <p className="text-xs text-slate-400">
-          No result was produced, so there is no verdict. A failed run is never reported as clean.
+          {isPreflightBlocked
+            ? 'Execution was blocked before launch, the staged sample was cleaned up, and the VM was powered off. No verdict is produced.'
+            : 'No result was produced, so there is no verdict. A failed run is never reported as clean.'}
         </p>
         {analysis.vm_quarantined ? (
           <p className="rounded-lg border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200/80">

@@ -20,8 +20,10 @@ What the controller can do:
   (`copyFileFromGuestToHost`) into a bounded host temporary file and return its bytes. The bytes
   are parsed by engines/dynamic/telemetry.py; nothing is executed.
 - `remove_sample_from_guest`: delete the staged file from the guest (`deleteFileInGuest`),
-  confirm it is gone (`fileExistsInGuest`), and report whether it was there, so a run can leave
-  nothing behind.
+  clearing the inherited Windows read-only property with a fixed PowerShell write when the delete
+  is refused, then confirm it is gone (`fileExistsInGuest`) and report whether it was there, so a
+  run can leave nothing behind. A guest that cannot be asked is an error, never an empty guest;
+  `guest_unreachable` tells recovery which failures mean "VM is off / Tools down".
 - `stop_vm`: power the VM off, either gracefully or with a forced hard stop. The forced stop is
   used after a failed reset or cleanup, when the guest can no longer be trusted.
 
@@ -51,6 +53,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -58,6 +61,7 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app.core.config import VmwareSettings
 from app.utils.tools import configured_file
@@ -65,8 +69,39 @@ from app.utils.tools import configured_file
 _TOOLS_POLL_SECONDS = 3
 _COPY_ATTEMPTS = 5
 _COPY_RETRY_SECONDS = 5
+# `deleteFileInGuest` is retried after the read-only attribute is cleared: a scanner or a just
+# closed handle can hold the file for a moment, and the retry is bounded so cleanup cannot hang.
+_DELETE_ATTEMPTS = 2
+_DELETE_RETRY_SECONDS = 1
+# Clear the read-only attribute through a fixed PowerShell program. Running `attrib.exe -R` via
+# runProgramInGuest looks like it works (exit 0) but does not: vmrun quotes each argument, so the
+# guest sees `"-R"`, which attrib rejects. Reading the file property is unaffected by that quoting.
+# The path is passed as a separate argument and never interpolated into the script.
+_CLEAR_READ_ONLY_SCRIPT = (
+    "& { $p = $args[0]; "
+    "if (Test-Path -LiteralPath $p) { "
+    "$i = Get-Item -LiteralPath $p -Force -ErrorAction Stop; "
+    "if ($i.IsReadOnly) { $i.IsReadOnly = $false } } }"
+)
+# vmrun/VMware Tools answers that mean the guest could not be asked at all (for example the VM is
+# powered off), as opposed to the guest refusing a specific path.
+_UNREACHABLE_MARKERS = (
+    "not powered on",
+    "powered off",
+    "is not running",
+    "not running",
+    "tools are not running",
+    "tools is not running",
+    "tools are not installed",
+    "tools is not installed",
+    "guest operating system is not running",
+    "no guest operating system",
+)
+_READ_ONLY_MARKERS = ("access", "denied", "rights", "read-only", "read only", "readonly", "permission")
 _NIC_PRESENT = re.compile(r"^ethernet(\d+)\.present$")
 _WINDOWS_PATH = re.compile(r"[A-Za-z]:[\\/][^\s\"']+")
+_PROC_LINE = re.compile(r"^pid=(\d+),\s*owner=([^,]*),\s*cmd=(.*)$", re.IGNORECASE)
+_POWERSHELL_EXE = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
 # VMware's default NAT and bridged virtual networks. Anything on them can reach the internet.
 _OPEN_VNETS = {"vmnet0", "vmnet8"}
 
@@ -77,6 +112,23 @@ class VmwareError(Exception):
 
 class VmrunTimeoutError(VmwareError):
     """A vmrun command exceeded its timeout."""
+
+
+def guest_unreachable(error: Exception | str) -> bool:
+    """Whether an error means the guest could not be asked, rather than the guest refusing a path.
+
+    Recovery uses this to tell "the VM is powered off, so guest files cannot be inspected" from
+    "the guest is reachable and a delete failed". It never guesses: anything not on this fixed
+    list (for example a refused login) is treated as a real failure and keeps the quarantine.
+    """
+    text = str(error).lower()
+    return any(marker in text for marker in _UNREACHABLE_MARKERS)
+
+
+def _read_only_refusal(error: Exception | str) -> bool:
+    """Whether a delete failed because of the Windows Read-only attribute / a permission denial."""
+    text = str(error).lower()
+    return any(marker in text for marker in _READ_ONLY_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -133,6 +185,8 @@ def config_problems(s: VmwareSettings) -> list[str]:
         problems.append("VMWARE_GUEST_USER is not set")
     if not s.guest_password.get_secret_value():
         problems.append("VMWARE_GUEST_PASSWORD is not set")
+    if s.execution_enabled and not s.guest_telemetry_path.strip():
+        problems.append("VMWARE_GUEST_TELEMETRY_PATH is required when VMWARE_EXECUTION_ENABLED is true")
     return problems
 
 
@@ -190,15 +244,23 @@ def tool_report(s: VmwareSettings) -> list[tuple[str, str, str | None]]:
             network = network_problem(read_vmx(Path(s.win_vmx_path)))
         except OSError:
             network = "the VM file could not be read"
-    guest = next((p for p in config_problems(s) if "GUEST" in p), None)
+    guest = next((p for p in config_problems(s) if "GUEST_USER" in p or "GUEST_PASSWORD" in p), None)
     snapshot = None if s.win_snapshot.strip() else "VMWARE_WIN_SNAPSHOT is not set"
-    return [
+    telemetry = (
+        "VMWARE_GUEST_TELEMETRY_PATH is not set"
+        if s.execution_enabled and not s.guest_telemetry_path.strip()
+        else None
+    )
+    rows: list[tuple[str, str, str | None]] = [
         ("vmrun", "required for dynamic", vmrun),
         ("windows_vm", "required for dynamic", vm),
         ("clean_snapshot", "required for dynamic", snapshot),
         ("guest_login", "required for dynamic", guest),
         ("vm_network", "required for dynamic", network),
     ]
+    if s.execution_enabled:
+        rows.append(("guest_telemetry", "required for execution", telemetry))
+    return rows
 
 
 # ------------------------------------------------------------------------------- controller
@@ -220,6 +282,11 @@ class VmwareController:
         password = self._s.guest_password.get_secret_value()
         if password:
             cleaned = cleaned.replace(password, "<password>")
+        for target in self._s.probe_targets_list:
+            cleaned = cleaned.replace(target, "<probe_target>")
+            host_only = target.split(":", 1)[0].strip()
+            if host_only:
+                cleaned = cleaned.replace(host_only, "<probe_target>")
         for path in (self._s.win_vmx_path, *paths):
             if path:
                 for form in {path, Path(path).as_posix(), path.replace("/", "\\")}:
@@ -241,6 +308,41 @@ class VmwareController:
     # ---------------------------------------------------------------------- steps
     async def revert_to_clean_snapshot(self) -> None:
         await self._vmrun("revertToSnapshot", self._s.win_vmx_path, self._s.win_snapshot)
+
+    def verify_vm_identity(self) -> dict[str, str]:
+        """Validate .vmx identity fields (and optional expected name/UUID) before booting."""
+        try:
+            vmx = read_vmx(Path(self._s.win_vmx_path))
+        except OSError:
+            raise VmwareError("vm_identity_unreadable: the VM configuration file could not be read") from None
+        display_name = vmx.get("displayname", "").strip()
+        uuid_bios = vmx.get("uuid.bios", "").strip()
+        expected_name = self._s.expected_vm_name.strip()
+        if expected_name and display_name != expected_name:
+            raise VmwareError(
+                f"vm_identity_mismatch: expected displayName '{expected_name}', got '{display_name or 'unset'}'"
+            )
+        expected_uuid = self._s.expected_vm_uuid.strip().lower()
+        if expected_uuid and uuid_bios.lower() != expected_uuid:
+            raise VmwareError("vm_identity_mismatch: VM uuid.bios does not match VMWARE_EXPECTED_VM_UUID")
+        return {"display_name": display_name or Path(self._s.win_vmx_path).stem, "uuid_bios": uuid_bios}
+
+    async def list_snapshots(self) -> list[str]:
+        output = await self._vmrun("listSnapshots", self._s.win_vmx_path)
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        if lines and lines[0].lower().startswith("total snapshots"):
+            lines = lines[1:]
+        return lines
+
+    async def verify_snapshot_exists(self) -> None:
+        snapshots = await self.list_snapshots()
+        if self._s.win_snapshot not in snapshots:
+            raise VmwareError(
+                f"snapshot_missing: configured snapshot '{self._s.win_snapshot}' was not found on the VM"
+            )
+
+    async def is_running(self) -> bool:
+        return await self._is_running()
 
     async def ensure_network_isolated(self) -> None:
         try:
@@ -349,15 +451,16 @@ class VmwareController:
                     await self._sleep(_COPY_RETRY_SECONDS)
         raise VmwareError(f"{last} (after {_COPY_ATTEMPTS} attempts)")
 
-    async def hash_sample_in_guest(self, guest_path: str) -> str:
-        """Return the SHA-256 of the staged file as it exists in the guest.
+    async def hash_guest_file(self, guest_path: str, max_bytes: int | None = None) -> str:
+        """Return the SHA-256 of a guest file verified from the host side.
 
-        The file is copied back to a host temporary file and hashed there, then the temporary
-        file is removed. This checks the bytes actually present in the guest without running
-        anything inside it. The caller compares the result with the uploaded sample's hash.
+        The file is copied back to a host temporary file and hashed there. When `max_bytes` is
+        given, a larger file is refused before it is hashed. The temporary file is removed.
+        This checks the bytes actually present in the guest without running anything inside it.
+        The caller compares the result with a pinned hash.
         """
         with tempfile.TemporaryDirectory() as tmp:
-            host_copy = Path(tmp) / "guest-sample.bin"
+            host_copy = Path(tmp) / "guest-file.bin"
             await self._vmrun(
                 "copyFileFromGuestToHost",
                 self._s.win_vmx_path,
@@ -367,9 +470,19 @@ class VmwareController:
                 paths=(guest_path, str(host_copy)),
             )
             try:
+                if max_bytes is not None and host_copy.stat().st_size > max_bytes:
+                    raise VmwareError(f"the guest file is larger than the {max_bytes}-byte limit")
                 return hashlib.sha256(host_copy.read_bytes()).hexdigest()
             except OSError:
-                raise VmwareError("the sample copied back from the guest could not be read") from None
+                raise VmwareError("the file copied back from the guest could not be read") from None
+
+    async def hash_sample_in_guest(self, guest_path: str) -> str:
+        """Return the SHA-256 of the staged file as it exists in the guest.
+
+        The caller compares the result with the uploaded sample's hash. The bytes are read by
+        the host, so this does not trust anything running inside the guest.
+        """
+        return await self.hash_guest_file(guest_path)
 
     async def fetch_guest_telemetry(self, guest_path: str, max_bytes: int) -> bytes:
         """Read the collector's telemetry export from the guest, refusing anything too large.
@@ -422,6 +535,155 @@ class VmwareController:
                 return False
             raise
 
+    async def run_guest_program(
+        self,
+        program: str,
+        *args: str,
+        no_wait: bool = False,
+        timeout: float | None = None,
+    ) -> str:
+        """Execute a fixed program inside the guest via vmrun runProgramInGuest (never a shell)."""
+        cmd: list[str] = ["runProgramInGuest", self._s.win_vmx_path]
+        if no_wait:
+            cmd.append("-noWait")
+        cmd.append(program)
+        cmd.extend(args)
+        return await self._vmrun(
+            *cmd,
+            guest=True,
+            timeout=timeout or self._s.guest_script_timeout_seconds,
+            paths=(program, *args),
+        )
+
+    async def run_guest_powershell(
+        self,
+        script_path: str,
+        *args: str,
+        no_wait: bool = False,
+        timeout: float | None = None,
+    ) -> str:
+        """Run a fixed, reviewed PowerShell script inside the guest with explicit argument list."""
+        return await self.run_guest_program(
+            _POWERSHELL_EXE,
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script_path,
+            *args,
+            no_wait=no_wait,
+            timeout=timeout,
+        )
+
+    async def read_guest_json(self, guest_path: str, max_bytes: int = 1024 * 1024) -> dict[str, Any]:
+        """Copy a structured JSON report from the guest and parse it on the host."""
+        raw = await self.fetch_guest_telemetry(guest_path, max_bytes)
+        text = raw.decode("utf-8", errors="replace").lstrip("\ufeff").strip()
+        if not text:
+            raise VmwareError("guest JSON report was empty")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            raise VmwareError("guest JSON report was not valid JSON") from None
+        if not isinstance(data, dict):
+            raise VmwareError("guest JSON report must be a JSON object")
+        return data
+
+    async def list_guest_processes(self) -> list[dict[str, Any]]:
+        """List active guest processes via vmrun listProcessesInGuest."""
+        output = await self._vmrun("listProcessesInGuest", self._s.win_vmx_path, guest=True)
+        processes: list[dict[str, Any]] = []
+        for line in output.splitlines():
+            stripped = line.strip()
+            match = _PROC_LINE.match(stripped)
+            if match:
+                processes.append(
+                    {
+                        "pid": int(match.group(1)),
+                        "owner": match.group(2).strip(),
+                        "cmd": match.group(3).strip(),
+                    }
+                )
+        return processes
+
+    async def kill_guest_process(self, pid: int) -> None:
+        """Terminate a guest process by numeric PID via vmrun killProcessInGuest."""
+        await self._vmrun("killProcessInGuest", self._s.win_vmx_path, str(int(pid)), guest=True)
+
+    async def _delete_guest_file(self, guest_path: str, description: str) -> bool:
+        """Delete one guest file, clearing a read-only attribute if that is why it was refused.
+
+        `copyFileFromHostToGuest` preserves the host sample's read-only attribute, and Windows
+        refuses `DeleteFile` on a read-only file even when the ACL allows deletion. On that
+        specific failure a fixed PowerShell program clears the file's read-only property (the path
+        is a separate argument, never interpolated) and the delete is retried a bounded number of
+        times. Clearing the property this way is deliberate: a direct `attrib.exe -R`
+        `runProgramInGuest` call reports success but does not clear the attribute, because vmrun
+        quotes the `-R` switch. Any other failure is raised unchanged. The caller never sees
+        success unless `fileExistsInGuest` confirms the file is gone; a guest that cannot be asked
+        is an error, not an empty guest.
+        """
+        if not await self.guest_file_exists(guest_path):
+            return False
+        try:
+            await self._vmrun(
+                "deleteFileInGuest",
+                self._s.win_vmx_path,
+                guest_path,
+                guest=True,
+                paths=(guest_path,),
+            )
+        except VmwareError as exc:
+            if not _read_only_refusal(exc):
+                raise
+            try:
+                await self.run_guest_program(
+                    _POWERSHELL_EXE,
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    _CLEAR_READ_ONLY_SCRIPT,
+                    guest_path,
+                )
+            except VmwareError as clear_error:
+                raise VmwareError(
+                    f"the {description} could not be deleted and its read-only attribute "
+                    f"could not be cleared ({clear_error})"
+                ) from None
+            last: VmwareError | None = None
+            for attempt in range(_DELETE_ATTEMPTS):
+                if attempt:
+                    await self._sleep(_DELETE_RETRY_SECONDS)
+                try:
+                    await self._vmrun(
+                        "deleteFileInGuest",
+                        self._s.win_vmx_path,
+                        guest_path,
+                        guest=True,
+                        paths=(guest_path,),
+                    )
+                    last = None
+                    break
+                except VmwareError as retry_error:
+                    last = retry_error
+            if last is not None:
+                raise VmwareError(
+                    f"the {description} could not be deleted after clearing read-only "
+                    f"({last})"
+                ) from None
+        if await self.guest_file_exists(guest_path):
+            raise VmwareError(
+                f"the {description} is still present in the guest after deleteFileInGuest"
+            )
+        return True
+
+    async def remove_guest_file(self, guest_path: str) -> bool:
+        """Delete a file from the guest and confirm it is gone. Return False if already absent."""
+        return await self._delete_guest_file(guest_path, "guest file")
+
     async def remove_sample_from_guest(self, guest_path: str) -> bool:
         """Delete the staged sample from the guest. Return False if it was already absent.
 
@@ -429,15 +691,4 @@ class VmwareController:
         claim success while the sample is still there. Raises VmwareError when the guest cannot
         be asked, the delete fails, or the file is still present afterwards.
         """
-        if not await self.guest_file_exists(guest_path):
-            return False
-        await self._vmrun(
-            "deleteFileInGuest",
-            self._s.win_vmx_path,
-            guest_path,
-            guest=True,
-            paths=(guest_path,),
-        )
-        if await self.guest_file_exists(guest_path):
-            raise VmwareError("the staged sample is still present in the guest after deleteFileInGuest")
-        return True
+        return await self._delete_guest_file(guest_path, "staged sample")

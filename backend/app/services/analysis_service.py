@@ -160,7 +160,7 @@ class AnalysisService:
         doc["static_result"] = static_result
         doc["dynamic_result"] = dynamic_result
         doc["report"] = report
-        doc["vm_inspection"], doc["vm_quarantined"] = await self._vm_summary(analysis_id)
+        doc["vm_inspection"], doc["vm_execution"], doc["vm_quarantined"] = await self._vm_summary(analysis_id)
         if report and report.get("graph"):
             doc["evidence_graph"] = report["graph"]
         elif static_result is not None or dynamic_result is not None:
@@ -174,29 +174,77 @@ class AnalysisService:
             doc["evidence_graph"] = None
         return doc
 
-    async def _vm_summary(self, analysis_id: str) -> tuple[dict[str, Any] | None, bool]:
-        """The live inspection window for this run (if it owns one) and the VM-wide quarantine."""
+    async def _vm_summary(self, analysis_id: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None, bool]:
+        """The live inspection/execution window for this run (if it owns one) and the VM-wide quarantine."""
         if self._vm_state is None:
-            return None, False
+            return None, None, False
         state = await self._vm_state.get()
         if not state:
-            return None, False
+            return None, None, False
         if state.get("state") == "quarantined":
-            return None, True
-        if state.get("analysis_id") != analysis_id or state.get("state") not in {"inspecting", "cleaning"}:
-            return None, False
+            return None, None, True
+        if state.get("analysis_id") != analysis_id or state.get("state") not in {
+            "inspecting",
+            "executing",
+            "cleaning",
+        }:
+            return None, None, False
+
+        def _remaining(expires: datetime | None) -> int | None:
+            if expires is None:
+                return None
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=UTC)
+            return max(0, int((expires - datetime.now(UTC)).total_seconds()))
+
+        if state.get("state") == "executing" or (
+            state.get("state") == "cleaning" and state.get("execution_started_at") is not None
+        ):
+            expires = state.get("execution_expires_at")
+            return (
+                None,
+                {
+                    "state": state["state"],
+                    "vm_state": "running",
+                    "cleanup_status": "pending",
+                    "started_at": state.get("execution_started_at"),
+                    "expires_at": expires,
+                    "remaining_seconds": _remaining(expires),
+                    "pid": state.get("execution_pid"),
+                    "process_name": state.get("execution_process_name"),
+                },
+                False,
+            )
+
         expires = state.get("inspection_expires_at")
-        if expires is not None and expires.tzinfo is None:
-            expires = expires.replace(tzinfo=UTC)
-        remaining = max(0, int((expires - datetime.now(UTC)).total_seconds())) if expires else None
-        return {
-            "state": state["state"],
-            "vm_state": "running",
-            "cleanup_status": "pending",
-            "started_at": state.get("inspection_started_at"),
-            "expires_at": state.get("inspection_expires_at"),
-            "remaining_seconds": remaining,
-        }, False
+        # The engine's settings decide what continue/expiry will do, so report those, not a
+        # second copy of the settings that could drift from the engine actually running.
+        execution_enabled = (
+            self._dynamic_engine.execution_enabled
+            if self._dynamic_engine is not None
+            else self._settings.vmware.execution_enabled
+        )
+        auto_execute = (
+            self._dynamic_engine.auto_execute_after_inspection
+            if self._dynamic_engine is not None
+            else self._settings.vmware.auto_execute_after_inspection
+        )
+        return (
+            {
+                "state": state["state"],
+                "vm_state": "running",
+                "cleanup_status": "pending",
+                "started_at": state.get("inspection_started_at"),
+                "expires_at": expires,
+                "remaining_seconds": _remaining(expires),
+                # The UI must be able to say truthfully what expiry/continue will do.
+                "phase": state.get("inspection_phase") or "pre_execution",
+                "execution_enabled": execution_enabled,
+                "auto_execute_after_inspection": auto_execute,
+            },
+            None,
+            False,
+        )
 
     async def get_report(self, analysis_id: str, owner_id: str) -> dict:
         doc = await self._analyses.get_for_owner(analysis_id, owner_id)
@@ -231,17 +279,17 @@ class AnalysisService:
         if analysis["mode"] != AnalysisMode.DYNAMIC.value:
             raise AppError("not_dynamic", 409, "Only a dynamic analysis uses the sandbox VM")
         if analysis["status"] in {AnalysisStatus.QUEUED.value, AnalysisStatus.RUNNING.value}:
-            # The manual inspection window is the one running state where stopping the VM is
-            # expected: the run task owns cleanup, and the engine coordinates with it.
-            inspection_active = False
+            # An active inspection or controlled execution session is the running state where
+            # stopping the VM is expected: the run task owns termination and cleanup.
+            session_active = False
             if self._vm_state is not None:
                 state = await self._vm_state.get()
-                inspection_active = bool(
+                session_active = bool(
                     state
                     and state.get("analysis_id") == analysis_id
-                    and state.get("state") in {"inspecting", "cleaning"}
+                    and state.get("state") in {"inspecting", "executing", "cleaning"}
                 )
-            if not inspection_active:
+            if not session_active:
                 raise AppError(
                     "analysis_in_progress", 409, "Wait for the dynamic run to finish before stopping the VM"
                 )
@@ -258,3 +306,41 @@ class AnalysisService:
                 raise AppError("vm_stop_not_configured", 503, error) from None
             raise AppError("vm_stop_failed", 502, error) from None
         return {"status": "stopped" if stopped else "already_stopped"}
+
+    async def continue_vm(self, analysis_id: str, owner_id: str) -> dict:
+        """End the manual inspection window and advance to the next dynamic stage.
+
+        This is the explicit operator action that may lead to execution when
+        VMWARE_EXECUTION_ENABLED is on; it still goes through the fail-closed preflight. It
+        never resumes a window left by a backend restart, and it never executes a sample when
+        execution is disabled.
+        """
+        analysis = await self._analyses.get_for_owner(analysis_id, owner_id)
+        if analysis is None:
+            raise AppError("not_found", 404)
+        if analysis["mode"] != AnalysisMode.DYNAMIC.value:
+            raise AppError("not_dynamic", 409, "Only a dynamic analysis uses the sandbox VM")
+        if analysis["status"] not in {AnalysisStatus.QUEUED.value, AnalysisStatus.RUNNING.value}:
+            raise AppError(
+                "analysis_not_running", 409, "The dynamic run has already finished; there is nothing to continue"
+            )
+        state = await self._vm_state.get() if self._vm_state is not None else None
+        if not (
+            state
+            and state.get("analysis_id") == analysis_id
+            and state.get("state") == "inspecting"
+        ):
+            raise AppError(
+                "not_inspecting", 409, "The run is not in a manual inspection window"
+            )
+        if self._dynamic_engine is None:
+            raise AppError("dynamic_not_available", 503, "The dynamic VM controller is not available")
+
+        try:
+            await self._dynamic_engine.continue_vm()
+        except VmwareError as exc:
+            error = str(exc)
+            if error.startswith("dynamic_vm_busy:"):
+                raise AppError("vm_busy", 409, error) from None
+            raise AppError("vm_continue_unavailable", 409, error) from None
+        return {"status": "continuing"}

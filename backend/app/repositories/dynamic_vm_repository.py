@@ -52,9 +52,69 @@ class DynamicVmRepository:
             state="inspecting",
             analysis_id=analysis_id,
             guest_path=guest_path,
+            inspection_phase="pre_execution",
             inspection_started_at=started_at,
             inspection_expires_at=expires_at,
+            execution_started_at=None,
+            execution_expires_at=None,
+            execution_pid=None,
+            execution_process_name=None,
+            cleanup_paths=None,
             quarantine_reason=None,
+        )
+
+    async def begin_post_execution_inspection(
+        self,
+        analysis_id: str,
+        guest_path: str,
+        started_at: datetime,
+        expires_at: datetime,
+        *,
+        cleanup_paths: list[str] | None = None,
+    ) -> None:
+        """Open an optional inspection window after execution without losing execution evidence."""
+        await self._set(
+            state="inspecting",
+            analysis_id=analysis_id,
+            guest_path=guest_path,
+            inspection_phase="post_execution",
+            inspection_started_at=started_at,
+            inspection_expires_at=expires_at,
+            cleanup_paths=list(cleanup_paths or []),
+            quarantine_reason=None,
+        )
+
+    async def begin_execution(
+        self,
+        analysis_id: str,
+        guest_path: str,
+        started_at: datetime,
+        expires_at: datetime,
+        *,
+        pid: int | None = None,
+        process_name: str | None = None,
+        cleanup_paths: list[str] | None = None,
+    ) -> None:
+        await self._set(
+            state="executing",
+            analysis_id=analysis_id,
+            guest_path=guest_path,
+            execution_started_at=started_at,
+            execution_expires_at=expires_at,
+            execution_pid=pid,
+            execution_process_name=process_name,
+            cleanup_paths=list(cleanup_paths or []),
+            inspection_phase=None,
+            inspection_started_at=None,
+            inspection_expires_at=None,
+            quarantine_reason=None,
+        )
+
+    async def set_execution_process(self, analysis_id: str, pid: int | None, process_name: str | None) -> None:
+        await self._set(
+            analysis_id=analysis_id,
+            execution_pid=pid,
+            execution_process_name=process_name,
         )
 
     async def mark_cleaning(self, analysis_id: str) -> None:
@@ -65,8 +125,14 @@ class DynamicVmRepository:
             state="idle",
             analysis_id=None,
             guest_path=None,
+            inspection_phase=None,
             inspection_started_at=None,
             inspection_expires_at=None,
+            execution_started_at=None,
+            execution_expires_at=None,
+            execution_pid=None,
+            execution_process_name=None,
+            cleanup_paths=None,
             quarantine_reason=None,
         )
 
@@ -75,15 +141,24 @@ class DynamicVmRepository:
         reason: str,
         guest_path: str | None = None,
         analysis_id: str | None = None,
+        cleanup_paths: list[str] | None = None,
     ) -> None:
-        await self._set(
-            state="quarantined",
-            quarantine_reason=reason,
-            analysis_id=analysis_id,
-            guest_path=guest_path,
-            inspection_started_at=None,
-            inspection_expires_at=None,
-        )
+        fields: dict[str, Any] = {
+            "state": "quarantined",
+            "quarantine_reason": reason,
+            "analysis_id": analysis_id,
+            "guest_path": guest_path,
+            "inspection_phase": None,
+            "inspection_started_at": None,
+            "inspection_expires_at": None,
+            "execution_started_at": None,
+            "execution_expires_at": None,
+            "execution_pid": None,
+            "execution_process_name": None,
+        }
+        if cleanup_paths is not None:
+            fields["cleanup_paths"] = list(cleanup_paths)
+        await self._set(**fields)
 
     async def clear_quarantine(self) -> None:
         await self.finish_inspection()

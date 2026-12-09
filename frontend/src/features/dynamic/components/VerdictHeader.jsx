@@ -33,6 +33,14 @@ export default function VerdictHeader({ analysis }) {
   const tone = TONE[ui.tone];
   const Icon = ICON[ui.tone];
   const env = result.environment || {};
+  const execution = result.execution;
+  const preflight = result.preflight;
+  const telemetry = result.telemetry;
+
+  const executionLabel =
+    execution && execution.status && execution.status !== 'not_executed'
+      ? `Execution: ${titleCase(execution.status)}`
+      : 'Sample not executed';
 
   return (
     <section className={`card overflow-hidden border ${tone.border}`}>
@@ -50,6 +58,9 @@ export default function VerdictHeader({ analysis }) {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
+              {analysis.vm_quarantined ? (
+                <Badge tone="danger" dot>VM quarantined</Badge>
+              ) : null}
               <Badge tone={result.cleanup_status === 'clean' ? 'safe' : 'danger'} dot>
                 VM {result.cleanup_status || 'unknown'}
               </Badge>
@@ -61,15 +72,30 @@ export default function VerdictHeader({ analysis }) {
 
           <div className="mt-4 flex flex-wrap gap-2">
             <Chip icon={MonitorCog}>{titleCase(env.guest_os || 'windows')} guest</Chip>
-            <Chip icon={Activity}>Sample not executed</Chip>
+            <Chip icon={Activity}>{executionLabel}</Chip>
+            {result.stop_reason ? (
+              <Chip icon={Activity}>Stop: {titleCase(result.stop_reason)}</Chip>
+            ) : null}
+            {preflight ? (
+              <Chip icon={ShieldCheck}>Preflight: {titleCase(preflight.status)}</Chip>
+            ) : null}
+            {telemetry ? (
+              <Chip icon={Activity}>Telemetry: {titleCase(telemetry.status)}</Chip>
+            ) : null}
           </div>
 
           {result.verdict_reasons?.length ? (
             <ul className="mt-4 space-y-1.5">
-              {result.verdict_reasons.map((r) => (
-                <li key={r.reason_code} className="text-sm text-slate-200">
-                  <span className="font-medium">{titleCase(r.reason_code)}</span>
-                  {r.text ? <span className="text-slate-400"> — {r.text}</span> : null}
+              {result.verdict_reasons.map((r, idx) => (
+                <li key={idx} className="text-sm text-slate-200">
+                  {typeof r === 'string' ? (
+                    r
+                  ) : (
+                    <>
+                      <span className="font-medium">{titleCase(r.reason_code)}</span>
+                      {r.text ? <span className="text-slate-400"> — {r.text}</span> : null}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

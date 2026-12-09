@@ -64,47 +64,69 @@ Without them coverage is `partial` and the verdict becomes `insufficient_evidenc
 verdicts from the remaining evidence are still shown). That is intentional; nothing is faked.
 
 ## 3b. Dynamic analysis VM (VMware)
-Today a dynamic run does exactly this: **restore the clean snapshot, start the Windows VM, copy the sample into it,
-verify the copy's SHA-256, leave it running for a manual inspection window (10 minutes by default), optionally import a
-Sysmon JSONL export the guest collector wrote, then delete the sample and power the VM off**. The sample is not executed
-and the collector is not started yet, so the result is always `inconclusive` and says so. A missing or empty export is
-reported as a coverage gap, never as "nothing happened".
+Dynamic analysis supports two modes controlled by `VMWARE_EXECUTION_ENABLED` in `backend/.env`:
+- **Safe preparation & manual inspection (`VMWARE_EXECUTION_ENABLED=false`, default for new installs):** restores the clean snapshot, checks `.vmx` networking, boots the VM, copies and SHA-256 verifies the sample, opens the pre-execution inspection window for `VMWARE_INSPECTION_SECONDS` (default 600s / 10 minutes), optionally imports an existing Sysmon JSONL export, removes the sample, and powers the VM off. Execution is disabled, so "Finish inspection and continue" and expiry both only advance to cleanup.
+- **Controlled automatic execution (`VMWARE_EXECUTION_ENABLED=true`):** opens the same pre-execution inspection window first, then runs only after the operator chooses **Finish inspection and continue** (or expiry, when `VMWARE_AUTO_EXECUTE_AFTER_INSPECTION=true` was explicitly set). It requires offline guest tooling (`guest/windows/`), runs fail-closed safety preflight checks (VM identity, powered-off snapshot, `.vmx` network, Tools + login, host+guest SHA-256, collector/launcher readiness, and active guest-side internet/host isolation probes), starts the Sysmon collector baseline, launches the verified `.exe` via the fixed reviewed launcher (`launch-sample.ps1`) with no shell-interpreted input, monitors up to `observation_seconds` (120s default, 30–600s) or manual stop, confirms process termination, exports and imports Sysmon JSONL telemetry, removes the sample and temporary collector files, and powers the VM off.
+
+The configured development VM has `VMWARE_EXECUTION_ENABLED=true` and `VMWARE_AUTO_EXECUTE_AFTER_INSPECTION=false`: expiry cleans up, and execution happens only after the operator explicitly clicks **Finish inspection and continue**. This was verified end-to-end on 2026-12-09 (see the verified block below). A new installation should still start with `false` until its own isolation and cleanup are proven.
 
 One-time VM preparation, by hand:
 1. Create the Windows VM in VMware Workstation and install **VMware Tools** in it.
-2. Set its network adapter to **Host-only** (or a custom isolated VMnet). Do not use NAT or bridged: the engine refuses those.
+2. Set its network adapter to **Host-only** (or a custom isolated VMnet) and, for a strong guarantee, disconnect the NIC at power-on by setting `ethernet0.startConnected = "FALSE"` in the `.vmx` while leaving `ethernet0.connectionType = "hostonly"` (the engine refuses NAT/bridged adapters). Verify isolation from inside the guest: the adapter must report `Disconnected`, routes must be loopback-only, and the host gateway, DNS, and internet must be unreachable. The configured VM uses the disconnected-NIC method; do not rely on the adapter type alone.
 3. Create a low-privilege local account in the guest (this is `VMWARE_GUEST_USER`) and log in with it once, so its profile and
    Desktop folder exist. The sample is copied directly to that user's Desktop (`C:\Users\<user>\Desktop`); set
-   `VMWARE_GUEST_SAMPLE_DIR` only if you want to use another existing folder.
-4. Power the VM **off** and take a snapshot of it in that clean state. Its name is `VMWARE_WIN_SNAPSHOT`.
-   Take the snapshot with the VM off: a snapshot taken while it is on restores as a running VM with its network
-   already up, before the network check can stop it.
-5. Put the five required values in `backend/.env` (see `.env.example`) and restart the backend. The terminal prints
-   a second check table (`dynamic analysis requirements check`) with `[OK]`/`[MISSING]` for each.
-6. Optional telemetry import (not required for a run): set `VMWARE_GUEST_TELEMETRY_PATH` to the guest path where the
-   reviewed Sysmon collector writes its JSONL export, for example `C:\telemetry\sysmon.jsonl`. Leave it empty to disable
-   import. `VMWARE_TELEMETRY_MAX_BYTES` (default 32 MiB) and `VMWARE_TELEMETRY_MAX_EVENTS` (default 10000) bound the
-   import. The collector itself and the controlled launch that would produce events are **not implemented yet**, so with
-   today's code the export is normally absent and every run honestly reports a telemetry coverage gap.
+   `VMWARE_GUEST_SAMPLE_DIR` only if you want to use another existing folder. The configured `sentinel` account is **not** in local Administrators; it is only in `Event Log Readers`, has medium integrity, can write `C:\Sentinel\run` and `C:\Sentinel\telemetry`, and can read (not write) `C:\Sentinel\collector`.
+4. For controlled execution and Sysmon telemetry, install the reviewed offline guest tools (`guest/windows/README.md`) as Administrator inside the VM using `guest/windows/install-guest-tools.ps1` and a locally downloaded, Authenticode- and SHA-256-verified `Sysmon64.exe`. Never install tools from the backend at runtime. The configured guest has Sysmon 15.22 (SHA-256 `83d31f2478dc6716cfdbf69e5c384bf043072b5f0d8d7b2eea365f709fda4352`, Authenticode valid, service `Sysmon64` running) and the reviewed config (SHA-256 `d39836af1904c44203c49f475b1e1539d3d7ad761e96c99f6d42845c2611c8fa`).
+5. Power the VM **completely off** and take a snapshot of it in that clean state. Its name is `VMWARE_WIN_SNAPSHOT`. The configured VM uses `clean-sysmon-v2`, created powered off after the tooling and low-privilege changes. It was reverted and booted to confirm Tools, tooling, the non-admin account, and isolation survive; the previous `clean-sysmon` was deleted only after v2 passed.
+   Take the snapshot with the VM off: execution preflight refuses snapshots that restore already running (`VMWARE_REQUIRE_POWERED_OFF_SNAPSHOT=true`).
+6. Put the required `VMWARE_` values in `backend/.env` (see `backend/.env.example`) and restart the backend. The terminal prints
+   a check table (`dynamic analysis requirements check`) with `[OK]`/`[MISSING]` for each.
+7. Guest telemetry path: set `VMWARE_GUEST_TELEMETRY_PATH=C:\Sentinel\telemetry\sysmon.jsonl` (required when `VMWARE_EXECUTION_ENABLED=true`; optional when `false`). `VMWARE_TELEMETRY_MAX_BYTES` (default 32 MiB) and `VMWARE_TELEMETRY_MAX_EVENTS` (default 10000; the configured `.env` uses 30000) bound the import. Missing or empty exports are always reported as coverage gaps, never as "nothing happened".
+
+**Verified on the configured VM (2026-12-09).** The VM is `Windows 10 x64` (`uuid.bios 56 4d e7 c5 78 54 41 a5-dc 97 54 37 7c 8f 9f 23`), snapshot `clean-sysmon-v2`, VMware Tools running, `sentinel` non-administrator with only `Event Log Readers`. With the NIC disconnected at power-on the guest reported `Disconnected`, loopback-only routes, and no reachability to the host gateway (`192.168.146.1`), `1.1.1.1`, or `8.8.8.8`. Two controlled runs used a host-side copy of signed `notepad.exe` (SHA-256 `2d0b3948c1edc5c6a1d1f3e3658613252cfbbfa1b98b46cb7cc8e5bf2efb158f`, Authenticode valid, signer `CN=Microsoft Windows`), never launched on the host: the second used the real configuration (`VMWARE_EXECUTION_ENABLED=true`, `VMWARE_AUTO_EXECUTE_AFTER_INSPECTION=false`) and the explicit **Finish inspection and continue** action. All nine preflight checks passed; the guest launcher started PID 3324, the process exited, 1,016 unique events were imported, the sample and temporary files were removed, the VM powered off, and `dynamic_vm_state` returned to `idle` without quarantine. No uploaded or suspicious sample was executed.
 
 What each run does: restore the snapshot, check the adapter type in the `.vmx`, start the VM (unless the restored snapshot is
 already running), wait for VMware Tools, copy the sample directly to the guest user's Desktop, verify the file exists in the
-guest, read it back to compare its SHA-256 with the uploaded sample, then leave the VM running for a manual inspection
-window. The guest filename is `SENTINEL-sample` with the uploaded extension preserved (for example,
-`SENTINEL-sample.exe`).
+guest, read it back to compare its SHA-256 with the uploaded sample, then open the pre-execution manual inspection window.
+The guest filename is `SENTINEL-sample` with the uploaded extension preserved (for example, `SENTINEL-sample.exe`).
 
 During the inspection window the run stays `running` at stage `inspection_window`. The analysis page shows a live
-countdown and a **Stop inspection and clean up now** button; the sample is staged and available in the guest, but it is
-never launched. When `VMWARE_INSPECTION_SECONDS` (default 600) expires, or you press the button, the same cleanup runs:
-the staged sample is deleted (and confirmed gone) and the VM is powered off (and confirmed stopped). The result is not
-marked `clean` until both succeed. The window and its expiry are persisted in the `dynamic_vm_state` collection, so a
-backend restart during the window is detected on the next startup: the VM is force-stopped, quarantined, and the
-interrupted run is marked failed.
+countdown and two distinct actions:
+- **Finish inspection and continue** ends the window. With execution enabled it advances to the fail-closed preflight and,
+  only if every check passes, executes the sample; the button and its confirmation say so explicitly. With execution
+  disabled it only advances to cleanup.
+- **Stop inspection and clean up now** ends the window without ever launching the sample, deletes the staged sample, and
+  powers the VM off.
+
+At expiry the same rule applies: the sample is executed only when `VMWARE_EXECUTION_ENABLED=true` **and**
+`VMWARE_AUTO_EXECUTE_AFTER_INSPECTION=true` were both explicitly set, after the fail-closed preflight. The default
+`false` means expiry always cleans up without executing, and the UI states which case applies. The configured `.env`
+keeps `VMWARE_AUTO_EXECUTE_AFTER_INSPECTION=false`, so timeout never implies consent. During controlled execution,
+**Stop execution and clean up now** terminates the guest process, exports telemetry, removes artifacts, and powers the
+VM off.
+
+Cleanup deletes the staged sample (clearing a Windows read-only attribute first, because the copy inherits it from the
+host file), confirms it is gone, and powers the VM off (confirmed). The read-only flag is cleared through a fixed
+PowerShell property write, not a direct `attrib.exe -R`: vmrun quotes each guest argument, so `attrib` receives `"-R"`
+and silently does nothing. This cleanup/recovery path was verified on the configured VM on 2026-12-08 and again after
+both real controlled runs on 2026-12-09. The result is not marked `clean` until both the delete and the power-off
+succeed.
+The window and its expiry are persisted in the `dynamic_vm_state` collection, so a backend restart during the window is
+detected on the next startup: the VM is force-stopped, quarantined, and the interrupted run is marked failed. A restart
+during an open window cannot be resumed with "continue"; recover it with the stop-VM action first.
 
 Only one dynamic run uses the VM at a time. If the snapshot reset or the cleanup fails, the VM is hard-powered-off and
-quarantined; later runs refuse with `vm_quarantined` until the stop-VM action force-stops the VM (removing the known
-sample when the guest is reachable) and clears the flag. The next run still restores the clean snapshot first. The
-quarantine is persisted, so it also survives a backend restart.
+quarantined; later runs refuse with `vm_quarantined` until the stop-VM action recovers it. Recovery deletes the staged
+sample and the known temporary files and confirms they are gone before clearing the flag. If the guest is reachable and
+a delete fails, the quarantine stays and the API returns `vm_stop_failed` with the reason; repeated attempts retry the
+same cleanup. A failed cleanup normally powers the VM off before quarantining it, so recovery often cannot inspect the
+guest at all: in that case the flag is cleared only after the configured clean snapshot is confirmed to exist, because
+every run restores that snapshot before staging, so a leftover file is discarded there. Recovery never reverts the
+snapshot itself, and it keeps the quarantine if the snapshot is unusable. The next run still restores the clean
+snapshot first. The quarantine is persisted, so it also survives a backend restart. On 2026-12-08 the reachable-guest
+failure path, repeated retries, the successful recovery, and the powered-off branch were exercised on the configured
+VM; the missing/unusable-snapshot branch is covered by tests only, because the snapshot must not be replaced or deleted
+while verifying it. Both 2026-12-09 controlled runs ended with no quarantine.
 
 If `VMWARE_GUEST_TELEMETRY_PATH` is set, the export is read back before cleanup, while the VM and VMware Tools are still
 up. It is parsed on the host (no code runs in the guest): process create/terminate events become a process tree, network
@@ -114,12 +136,24 @@ the PPID maps to exactly one process. Missing categories, an empty export, an un
 are all shown as coverage gaps. The result never claims which process was the sample. See `backend/app/engines/dynamic/
 telemetry.py` for the exact Sysmon JSONL contract.
 
+The import was verified against a real Sysmon/EVTX export on 2026-12-09. Sysmon on this guest emits many separate log
+records with identical event data for some registry notifications (one EventID 12 was repeated up to 58 times in a
+10-minute diagnostic window). The host deduplicates by a stable full-record hash and records how many duplicates were
+removed, so the persisted counts are honest. Because duplicates inflate the raw export and the guest query is
+oldest-first, a run that hits `VMWARE_TELEMETRY_MAX_EVENTS` keeps the earliest events; raise the limit for long, noisy
+runs if the result reports truncation. A guest event whose XML contains a control character can abort the export; the
+engine then records telemetry as a coverage gap instead of inventing data. The collector baseline subtracts two seconds,
+so an isolation probe issued just before the collector starts can appear as an early DNS/network event (observed once
+with `example.com`); that is sandbox tooling, not the sample, and no process is ever labelled as sample lineage.
+
 Know the limits: the guest password is passed to `vmrun` as a command-line argument (visible to other local users in the process list,
-so use a dedicated throwaway guest account); the network check reads only the adapter type and does not prove isolation;
-the file's existence is checked in the guest and its SHA-256 is compared by reading the copy back; deleting the staged sample
-does not prove the guest is otherwise unchanged. Telemetry is imported only from whatever export the collector already
-wrote; the JSONL field contract was written from Sysmon's documentation and tested with fixtures, not against a real
-Sysmon/EVTX export. This was tested against a stand-in for `vmrun`, not real VMware.
+so use a dedicated throwaway guest account); the `.vmx` adapter check plus the active guest probes prove the configured
+VM cannot reach the host gateway, DNS, or internet at that moment, but they are not a packet-filtering sandbox; the
+file's existence is checked in the guest and its SHA-256 is compared by reading the copy back; deleting the staged sample
+does not prove the guest is otherwise unchanged, and the clean snapshot is the real reset guarantee. The controlled
+execution, timeout/termination, and stop branches are exercised with the `vmrun` stand-in where reproducing them on real
+VMware would be unsafe; the happy path and explicit-continue path are verified on real VMware. Packet capture,
+Suricata detections, and behavioral verdicts remain unimplemented, so a Dynamic result stays `inconclusive`.
 
 ## 4. Frontend
 ```
