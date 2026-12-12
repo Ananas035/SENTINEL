@@ -79,6 +79,14 @@ STATUS_EMPTY = "empty"
 STATUS_UNAVAILABLE = "unavailable"
 STATUS_NOT_CONFIGURED = "not_configured"
 
+# Temporal attribution for events. This is deliberately phase-based, not sample-lineage based:
+# the export does not say which process was the uploaded sample, so an event counted in the
+# automated phase is only "observed while the automated execution was running", not proof that
+# the sample caused it.
+PHASE_AUTOMATED = "automated_execution"
+PHASE_POST_INSPECTION = "post_execution_inspection"
+PHASE_UNCLASSIFIED = "unclassified"
+
 
 @dataclass
 class TelemetryBundle:
@@ -135,13 +143,14 @@ def _category(event_id: int | None) -> str:
     return CATEGORY_BY_EVENT_ID.get(event_id, "other")
 
 
-def normalize_event(raw: dict[str, Any]) -> dict[str, Any]:
+def normalize_event(raw: dict[str, Any], *, phase: str | None = None) -> dict[str, Any]:
     """Turn one raw Sysmon record into the flat shape used everywhere else."""
     event_id = _as_int(_get(raw, "EventID", "EventId", "event_id", "eventid"))
     return {
         "event_key": _event_key(raw),
         "event_id": event_id,
         "category": _category(event_id),
+        "phase": phase,
         "time": _as_text(_get(raw, "UtcTime", "utc_time", "TimeCreated", "timestamp", "@timestamp")),
         "process_guid": _as_text(_get(raw, "ProcessGuid", "ProcessGUID", "process_guid")),
         "pid": _as_int(_get(raw, "ProcessId", "ProcessID", "pid")),
@@ -220,15 +229,31 @@ def _raw_records(text: str) -> tuple[list[dict[str, Any]], int]:
     return records, malformed
 
 
-def parse_export(text: str | None, *, max_events: int) -> ParsedExport:
-    """Parse and normalize an export, capping the number of events read."""
+def parse_export(
+    text: str | None,
+    *,
+    max_events: int,
+    phase: str | None = None,
+    automated_keys: set[str] | None = None,
+) -> ParsedExport:
+    """Parse and normalize an export, capping the number of events read.
+
+    Events whose stable key is in `automated_keys` are attributed to the automated-execution
+    phase even when they appear again in a later export; everything else gets `phase`.
+    """
     if not text:
         return ParsedExport(events=[])
     records, malformed = _raw_records(text)
     truncated = len(records) > max_events
     records = records[:max_events]
+    automated = automated_keys or set()
+    events: list[dict[str, Any]] = []
+    for record in records:
+        key = _event_key(record)
+        event_phase = PHASE_AUTOMATED if key in automated else phase
+        events.append(normalize_event(record, phase=event_phase))
     return ParsedExport(
-        events=[normalize_event(record) for record in records],
+        events=events,
         malformed_lines=malformed,
         truncated=truncated,
     )
@@ -440,10 +465,13 @@ def _summary(
     note: str | None = None,
 ) -> dict[str, Any]:
     categories: dict[str, int] = {}
+    phases: dict[str, int] = {}
     times: list[str] = []
     for event in events:
         category = event.get("category") or "other"
         categories[category] = categories.get(category, 0) + 1
+        phase = event.get("phase") or PHASE_UNCLASSIFIED
+        phases[phase] = phases.get(phase, 0) + 1
         if event.get("time"):
             times.append(str(event["time"]))
     return {
@@ -453,10 +481,20 @@ def _summary(
         "malformed_lines": malformed_lines,
         "truncated": truncated,
         "categories": categories,
+        "phases": phases,
+        "phase_note": (
+            "phases are temporal import windows, not proof that the sample caused an event"
+            if phase_counts_include_execution(phases)
+            else None
+        ),
         "first_event_at": min(times) if times else None,
         "last_event_at": max(times) if times else None,
         "note": note,
     }
+
+
+def phase_counts_include_execution(phases: dict[str, int]) -> bool:
+    return any(name != PHASE_UNCLASSIFIED for name in phases)
 
 
 def empty_bundle(
@@ -486,11 +524,18 @@ def process_telemetry(
     *,
     source: str | None,
     max_events: int,
+    phase: str | None = None,
+    automated_keys: set[str] | None = None,
 ) -> TelemetryBundle:
     """Parse one export into a bundle. `text=None` means no export path was configured."""
     if text is None:
         return empty_bundle(STATUS_NOT_CONFIGURED, source=None, note="no guest telemetry export path is configured")
-    parsed = parse_export(text, max_events=max_events)
+    parsed = parse_export(
+        text,
+        max_events=max_events,
+        phase=phase,
+        automated_keys=automated_keys,
+    )
     events, duplicates = deduplicate(parsed.events)
     if not events:
         note = "the guest telemetry export was read but contained no valid events"
@@ -537,6 +582,7 @@ def coverage_entries(
                 "status": "collected",
                 "event_count": summary.get("event_count", 0),
                 "categories": categories,
+                "phases": summary.get("phases", {}),
             }
         )
         for category in DECLARED_CATEGORIES:

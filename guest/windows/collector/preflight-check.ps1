@@ -29,6 +29,11 @@ param(
 
     [string]$HostProbeTargets = "",
 
+    # The configured role of the dedicated guest account: standard or administrator.
+    # -RequireNonAdmin is kept as a legacy alias; the host always passes -ExpectedPrivilege.
+    [ValidateSet("standard", "administrator")]
+    [string]$ExpectedPrivilege = "",
+
     [switch]$RequireNonAdmin
 )
 
@@ -74,25 +79,103 @@ function Test-PingReachable {
 $checks = @()
 $reasons = @()
 
-# 1. Guest identity & privilege check
+# 1. Guest identity, configured role, and UAC policy.
+# `IsInRole(Administrator)` is the launcher token's elevation state. Under UAC an administrator
+# account runs with a filtered token, so it is False even for a real administrator. The
+# configured role must therefore be checked against local Administrators group membership.
+$expectedPrivilege = $ExpectedPrivilege
+if (-not $expectedPrivilege) {
+    # Fallback only for a manually run script. The host always passes -ExpectedPrivilege.
+    $expectedPrivilege = if ($RequireNonAdmin.IsPresent) { "standard" } else { "administrator" }
+}
+
+$tokenElevated = $false
+$accountIsAdmin = $null
+$uacEnabled = $null
+$privilegeOk = $false
+$uacOk = $false
 $identity = @{
     hostname = $env:COMPUTERNAME
     username = $env:USERNAME
-    is_admin = $false
+    user = "$env:USERDOMAIN\$env:USERNAME"
+    is_admin = $false  # backward-compatible: token elevation, not account membership
+    account_is_admin = $null
+    token_elevated = $false
+    uac_enabled = $null
+    privilege_mode = $expectedPrivilege
 }
 try {
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-    $isAdmin = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    $identity.is_admin = $isAdmin
-    if ($RequireNonAdmin.IsPresent -and $isAdmin) {
-        $checks += @{ name = "guest_privilege"; status = "failed"; detail = "guest account has Administrator privileges" }
+    $tokenElevated = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $identity.is_admin = $tokenElevated
+    $identity.token_elevated = $tokenElevated
+} catch {
+    $checks += @{ name = "guest_identity"; status = "failed"; detail = "identity could not be read: $($_.Exception.Message)" }
+    $reasons += "guest_privilege_unverified"
+}
+
+try {
+    $admins = @(Get-LocalGroupMember -SID "S-1-5-32-544" -ErrorAction Stop)
+    $accountIsAdmin = @($admins | Where-Object {
+        $leaf = ($_.Name -split "\\")[-1]
+        $leaf -ieq $env:USERNAME
+    }).Count -gt 0
+} catch {
+    # Fallback for systems where Get-LocalGroupMember cannot read the group. `whoami /groups`
+    # lists the Administrators SID even for a filtered UAC token (deny-only), which is what we
+    # need in order to distinguish account membership from token elevation.
+    try {
+        $groupText = (& whoami.exe /groups 2>$null) -join "`n"
+        if ($groupText -match 'S-1-5-32-544') {
+            $accountIsAdmin = $true
+        } elseif ($groupText) {
+            $accountIsAdmin = $false
+        }
+    } catch {
+        $accountIsAdmin = $null
+    }
+}
+
+try {
+    $uacValue = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" -Name "EnableLUA" -ErrorAction Stop).EnableLUA
+    $uacEnabled = ([int]$uacValue -eq 1)
+} catch {
+    $uacEnabled = $null
+}
+
+$identity.account_is_admin = $accountIsAdmin
+$identity.uac_enabled = $uacEnabled
+
+if ($null -eq $accountIsAdmin) {
+    $checks += @{ name = "guest_privilege"; status = "failed"; detail = "local Administrators group membership could not be verified" }
+    $reasons += "guest_privilege_unverified"
+} elseif ($expectedPrivilege -eq "administrator") {
+    if ($accountIsAdmin) {
+        $privilegeOk = $true
+        $checks += @{ name = "guest_privilege"; status = "passed"; detail = "user=$($env:USERNAME) configured=administrator account_is_admin=True token_elevated=$tokenElevated" }
+    } else {
+        $checks += @{ name = "guest_privilege"; status = "failed"; detail = "user=$($env:USERNAME) is not a member of the local Administrators group; configured role is administrator" }
+        $reasons += "guest_account_not_administrator"
+    }
+} else {
+    if ($accountIsAdmin) {
+        $checks += @{ name = "guest_privilege"; status = "failed"; detail = "user=$($env:USERNAME) is a member of the local Administrators group; configured role is standard" }
         $reasons += "guest_account_is_admin"
     } else {
-        $checks += @{ name = "guest_privilege"; status = "passed"; detail = "user=$($env:USERNAME) admin=$isAdmin" }
+        $privilegeOk = $true
+        $checks += @{ name = "guest_privilege"; status = "passed"; detail = "user=$($env:USERNAME) configured=standard account_is_admin=False token_elevated=$tokenElevated" }
     }
-} catch {
-    $checks += @{ name = "guest_privilege"; status = "failed"; detail = $_.Exception.Message }
-    $reasons += "guest_privilege_unverified"
+}
+
+if ($uacEnabled -eq $true) {
+    $uacOk = $true
+    $checks += @{ name = "uac_policy"; status = "passed"; detail = "UAC (EnableLUA) is enabled" }
+} elseif ($uacEnabled -eq $false) {
+    $checks += @{ name = "uac_policy"; status = "failed"; detail = "UAC (EnableLUA) is disabled; enable it before running samples" }
+    $reasons += "uac_not_enabled"
+} else {
+    $checks += @{ name = "uac_policy"; status = "failed"; detail = "UAC policy could not be read" }
+    $reasons += "uac_state_unverified"
 }
 
 # 2. Guest-side sample existence and SHA-256 verification
@@ -294,10 +377,14 @@ try {
     $reasons += "isolation_unverified"
 }
 
-$passed = ($reasons.Count -eq 0) -and $sysmonOk -and $collectorOk -and $launcherOk -and $cleanupReady -and $isolationVerified
+$passed = ($reasons.Count -eq 0) -and $privilegeOk -and $uacOk -and $sysmonOk -and $collectorOk -and $launcherOk -and $cleanupReady -and $isolationVerified
 
 $report = @{
     passed = $passed
+    privilege_mode = $expectedPrivilege
+    account_is_admin = $accountIsAdmin
+    token_elevated = $tokenElevated
+    uac_enabled = $uacEnabled
     isolation_verified = $isolationVerified
     internet_reachable = $internetReachable
     host_reachable = $hostReachable

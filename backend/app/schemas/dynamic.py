@@ -1,33 +1,36 @@
-"""The stored result of a dynamic run, as it exists today (the VM is prepared, nothing is executed).
+"""The stored result of a dynamic run.
 
 Saved by `DynamicEngine` in the `dynamic_results` collection and returned by the API as the
-`dynamic_result` field of a run. The result page already reads the planned final shape, so the
-field names below (`dynamic_verdict`, `verdict_reasons`, `stop_reason`, `processing_status`,
-`cleanup_status`, `environment`, `coverage`, `findings`) are the ones it expects.
+`dynamic_result` field of a run. The result page reads this shape directly.
 
 What this version records:
 - `steps`: each successful VM step (restore snapshot, network check, start, wait for VMware
-  Tools, copy sample, verify the sample's SHA-256, the manual inspection window, optional guest
-  telemetry import, cleanup) with its start and end time. A failed step produces no result; the
-  run is marked failed with the step name in its error.
-- `inspection`: when the manual inspection window opened and was due to close, when it actually
-  ended, and whether it was stopped early. The sample is not executed during the window.
+  Tools, copy sample, verify the sample's SHA-256, fail-closed preflight, collector start,
+  launch, observation, post-execution inspection, telemetry import, cleanup) with its start and
+  end time. A failed step produces no result; the run is marked failed with the step name in
+  its error.
+- `observation`: the bounded automated-execution window after launch (planned seconds, why it
+  ended, and whether the guest process was still visible afterwards).
+- `inspection`: the single post-execution manual window. Execution has already happened when it
+  opens; it never opens before execution. If the sample exited by itself it is shown as exited;
+  if it was still running at the observation bound it stays running for inspection and is
+  terminated during cleanup. The VM stays running for inspection until the operator finishes,
+  stops, or the window expires.
 - `environment`: the guest OS, the VM's file name without its folder, the snapshot name, the
   path of the sample inside the guest and the VM's power state. No host file system path is ever
   stored.
-- `telemetry`: the status of the optional guest Sysmon JSONL import (`collected`, `empty`,
-  `unavailable`, `not_configured`), its event count and categories, and the time range. A
-  missing export is a coverage gap, never "nothing happened".
+- `telemetry`: the status of the guest Sysmon JSONL import (`collected`, `empty`, `unavailable`,
+  `not_configured`), its event count and categories, and the time range. `phases` distinguishes
+  events imported after automated execution from events imported after the manual window; it is
+  a temporal attribution, not proof that the sample caused an event. Missing exports are
+  coverage gaps, never "nothing happened".
 - `process_tree`, `network_analysis`, `artifacts`: built only from events the export actually
-  contains. When no export is imported they are empty, and no process is labelled as sample
-  lineage.
-- `dynamic_verdict` is always `inconclusive` and `coverage` lists what was not done, because the
-  sample is not executed yet. No behaviour, process or network data is invented.
+  contains. No process is labelled as sample lineage.
+- `dynamic_verdict` is always `inconclusive` and `coverage` lists what was not done. No
+  behaviour, process or network data is invented.
 - `cleanup_status` is `clean` when the staged sample was removed and the VM powered off, or
   `cleanup_failed` when that did not work (the VM is then quarantined until the stop-VM action
   clears it). Older results may still say `not_cleaned`.
-
-Later phases add the controlled execution and verdict policy to this same document shape.
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-SCHEMA_VERSION = "dynamic-0.1"
+SCHEMA_VERSION = "dynamic-0.2"
 
 
 class DynamicStep(BaseModel):
@@ -55,6 +58,8 @@ class DynamicEnvironment(BaseModel):
     snapshot: str
     guest_sample_path: str
     vm_state: str = "running"
+    # The configured guest role that the preflight verified (standard or administrator).
+    privilege_mode: Literal["standard", "administrator"] | None = None
 
 
 class DynamicCoverage(BaseModel):
@@ -66,17 +71,42 @@ class DynamicCoverage(BaseModel):
 
 
 class DynamicInspection(BaseModel):
-    """A manual inspection window: the VM was running with the staged sample available."""
+    """The single manual inspection window. New runs only open it after execution."""
 
     started_at: datetime
     expires_at: datetime
     ended_at: datetime
     planned_seconds: int
     ended_early: bool = False
-    # Why the window closed: expiry, the operator stopped/cleaned up, the operator finished and
-    # continued, or expiry explicitly continued because auto execution was enabled.
-    ended_reason: Literal["expired", "manual_stop", "manual_continue", "auto_continue"] = "expired"
-    phase: Literal["pre_execution", "post_execution"] = "pre_execution"
+    # expired = the window reached its bound; manual_finish = "finish inspection and clean up";
+    # manual_stop = "stop analysis and clean up now". The older values are kept so results stored
+    # by an earlier schema still parse.
+    ended_reason: Literal[
+        "expired", "manual_finish", "manual_stop", "manual_continue", "auto_continue"
+    ] = "expired"
+    # New runs only write post_execution; pre_execution exists only for old stored results.
+    phase: Literal["pre_execution", "post_execution"] = "post_execution"
+    # What the launched guest process was doing when the window opened/closed.
+    process_state: Literal["running", "exited", "terminated", "unknown"] = "unknown"
+
+
+class DynamicObservation(BaseModel):
+    """The bounded automated-execution observation window after the sample is launched."""
+
+    started_at: datetime
+    ended_at: datetime
+    planned_seconds: int
+    ended_reason: Literal[
+        "process_exited",
+        "timeout",
+        "manual_stop",
+        "manual_finish",
+        "launch_failed",
+        "uac_denied",
+        "uac_timeout",
+    ] = "process_exited"
+    process_running_after: bool | None = None
+    note: str | None = None
 
 
 class DynamicTelemetry(BaseModel):
@@ -88,6 +118,8 @@ class DynamicTelemetry(BaseModel):
     malformed_lines: int = 0
     truncated: bool = False
     categories: dict[str, int] = Field(default_factory=dict)
+    phases: dict[str, int] = Field(default_factory=dict)
+    phase_note: str | None = None
     first_event_at: str | None = None
     last_event_at: str | None = None
     note: str | None = None
@@ -104,6 +136,10 @@ class DynamicPreflight(BaseModel):
     checked_at: datetime | None = None
     blocked_reason: str | None = None
     isolation_verified: bool = False
+    privilege_mode: Literal["standard", "administrator"] | None = None
+    # True when the guest execution token is already elevated. In that case the launcher cannot
+    # raise a UAC prompt, so it does not need an interactive console session.
+    token_elevated: bool | None = None
     checks: list[DynamicPreflightCheck] = Field(default_factory=list)
 
 
@@ -117,8 +153,27 @@ class DynamicExecution(BaseModel):
     pid: int | None = None
     process_name: str | None = None
     guest_sample_path: str | None = None
+    # Elevation/UAC context for the launch. `not_required` means the launcher ran without a UAC
+    # prompt; `awaiting_approval` is only used while the prompt is actually open.
+    privilege_mode: Literal["standard", "administrator"] | None = None
+    elevation_required: bool | None = None
+    uac_status: Literal[
+        "not_required", "awaiting_approval", "approved", "denied", "timed_out", "unknown"
+    ] = "unknown"
+    account_is_admin: bool | None = None
+    token_elevated: bool | None = None
     termination_attempted: bool = False
     termination_confirmed: bool | None = None
+    # Whether the launched sample exposed an interactive application window. `waiting` is only
+    # used while the host is probing for it; the manual inspection countdown starts at `ready`.
+    window_state: Literal[
+        "not_checked", "waiting", "ready", "timeout", "exited", "manual_stop", "unknown"
+    ] = "not_checked"
+    window_title: str | None = None
+    window_checked_at: datetime | None = None
+    # Whether the guest process was still visible after the bounded observation (True), had
+    # exited / was later terminated and confirmed gone (False), or could not be verified (None).
+    process_running_at_end: bool | None = None
     note: str | None = None
 
 
@@ -143,8 +198,10 @@ class DynamicResult(BaseModel):
     cleanup_status: str = "not_cleaned"
     preflight: DynamicPreflight | None = None
     execution: DynamicExecution | None = None
+    observation: DynamicObservation | None = None
     cleanup: DynamicCleanup | None = None
     inspection: DynamicInspection | None = None
+    # Kept for older stored results; new runs use `inspection` with phase=post_execution.
     post_execution_inspection: DynamicInspection | None = None
     telemetry: DynamicTelemetry | None = None
     environment: DynamicEnvironment

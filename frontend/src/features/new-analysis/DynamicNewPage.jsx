@@ -4,7 +4,7 @@
  * VM off without launching it.
  */
 import { useState } from 'react';
-import { Activity, AlertTriangle, Monitor, Timer } from 'lucide-react';
+import { Activity, AlertTriangle, Monitor, ShieldAlert, Timer } from 'lucide-react';
 import NewAnalysisLayout from './components/NewAnalysisLayout.jsx';
 import { useSubmitAnalysis } from './useSubmitAnalysis.js';
 import { useMeta } from '../../lib/useMeta.js';
@@ -16,6 +16,8 @@ export default function DynamicNewPage() {
   const [file, setFile] = useState(null);
   const execEnabled = Boolean(meta?.dynamic?.execution_enabled);
   const obsBounds = meta?.dynamic?.observation_seconds;
+  const guestPrivilege = meta?.dynamic?.guest_privilege || 'standard';
+  const adminGuest = execEnabled && guestPrivilege === 'administrator';
   const [observationSeconds, setObservationSeconds] = useState(null);
 
   const effectiveSeconds = observationSeconds ?? obsBounds?.default ?? 120;
@@ -26,8 +28,8 @@ export default function DynamicNewPage() {
       title="Dynamic analysis"
       subtitle={
         execEnabled
-          ? 'Restore and boot the isolated Windows VM, run fail-closed safety preflight, execute the sample under a bounded timeout, collect Sysmon telemetry, and clean up.'
-          : 'Restore and boot the isolated Windows VM, stage and verify the sample, open a manual inspection window, then remove it and power the VM off without executing it.'
+          ? 'Restore and boot the isolated Windows VM, run fail-closed safety preflight, launch the sample automatically, open the post-launch manual inspection window immediately, collect Sysmon telemetry, and clean up.'
+          : 'Restore and boot the isolated Windows VM, stage and verify the sample, then remove it and power the VM off without executing it.'
       }
       file={file}
       onFile={setFile}
@@ -86,15 +88,16 @@ export default function DynamicNewPage() {
                     'Restore the clean powered-off snapshot and verify VM identity',
                     'Check .vmx network settings, boot the VM, and wait for VMware Tools',
                     'Copy and verify the sample SHA-256, then run fail-closed preflight & isolation probes',
-                    'Start the Sysmon collector and run the sample under the bounded timeout',
-                    'Export telemetry, delete sample/artifacts, and power the VM off',
+                    'Start the Sysmon collector, launch the sample automatically, and open the post-launch manual inspection window immediately',
+                    'Inspect the running VM while the bounded process monitor and Sysmon collection stay active',
+                    'Finish or stop the inspection, collect remaining telemetry, delete sample/artifacts, and power the VM off',
                   ]
                 : [
                     'Restore the clean VM snapshot',
                     'Check the VM network and boot it',
                     'Wait for VMware Tools',
                     'Copy the uploaded sample to the guest desktop and verify its SHA-256',
-                    'Open the manual inspection window, optionally import telemetry, then clean up',
+                    'Import telemetry, then clean up',
                   ]
               ).map((s, i) => (
                 <li key={s} className="flex gap-3">
@@ -106,6 +109,24 @@ export default function DynamicNewPage() {
               ))}
             </ol>
           </Card>
+          {execEnabled ? (
+            <Card className={adminGuest ? 'border-amber-300/30 p-5' : 'p-5'}>
+              <div className={`flex items-center gap-2 ${adminGuest ? 'text-amber-200' : 'text-slate-300'}`}>
+                <ShieldAlert className="h-4 w-4" />
+                <span className="text-sm font-semibold">
+                  Guest privilege: {guestPrivilege}
+                </span>
+                <Badge tone={adminGuest ? 'warn' : 'muted'}>
+                  {adminGuest ? 'Administrator' : 'Standard'}
+                </Badge>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                {adminGuest
+                  ? 'The dedicated guest account is a local Administrator. A sample that requests elevation can make system-wide changes inside the guest. UAC stays enabled, so Windows still asks for consent; the VM is disposable and is restored from the clean snapshot before every run.'
+                  : 'The dedicated guest account is a standard user. A sample that requests administrator elevation cannot obtain it unless a guest operator explicitly approves a UAC prompt.'}
+              </p>
+            </Card>
+          ) : null}
           <Card className="border-amber-300/30 p-5">
             <div className="flex items-center gap-2 text-amber-200">
               <AlertTriangle className="h-4 w-4" />
@@ -113,8 +134,8 @@ export default function DynamicNewPage() {
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-300">
               {execEnabled
-                ? 'Controlled execution requires all fail-closed preflight and isolation checks to pass. Browser console access (Guacamole/VNC), REMnux packet capture, and behavioral verdict rules are not configured yet, so verdicts remain inconclusive.'
-                : 'Automatic sample execution is disabled server-side (VMWARE_EXECUTION_ENABLED=false). Browser access through Guacamole/VNC is not configured yet. This run stages and verifies the sample, opens a manual inspection window, then cleans up.'}
+                ? 'Controlled execution requires all fail-closed preflight and isolation checks to pass. The sample launches automatically; if Windows shows a UAC prompt it stays visible in the guest console for you, and the manual inspection window opens only after the process and its application window are confirmed. The VM stays available while the bounded process monitor and Sysmon collection remain active. Browser console access (Guacamole/VNC), REMnux packet capture, and behavioral verdict rules are not configured yet, so verdicts remain inconclusive.'
+                : 'Automatic sample execution is disabled server-side (VMWARE_EXECUTION_ENABLED=false). Browser access through Guacamole/VNC is not configured yet. This run stages and verifies the sample, then cleans up.'}
             </p>
           </Card>
         </>

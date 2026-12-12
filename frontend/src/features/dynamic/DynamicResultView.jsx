@@ -1,10 +1,13 @@
 /**
  * Result page for a dynamic run: the clean snapshot is restored, the guest is booted, the sample
- * is staged and verified, and a manual inspection window opens. When execution is enabled and
- * the operator explicitly finishes the inspection (or auto-execute is explicitly enabled), the
- * fail-closed preflight runs and the sample may be executed; otherwise it is removed without
- * being executed. Optional Sysmon JSONL telemetry is imported, then the sample is removed and the
- * VM is powered off. Live desktop access is not implemented.
+ * is staged and verified, fail-closed preflight runs, and the sample is automatically launched
+ * inside the isolated guest. A UAC prompt, if Windows raises one, stays visible in the guest
+ * console for the operator. Only after the sample process and its interactive application window
+ * are confirmed does the single manual inspection window open, and it stays open for the
+ * configured period (or until the operator finishes or stops) while bounded process monitoring
+ * and Sysmon collection remain active. Sysmon JSONL
+ * telemetry is imported in two phases (automated-launch and post-inspection), then the sample and
+ * artifacts are removed and the VM is powered off. Live desktop access is not implemented.
  *
  * Opened by AnalysisResultView with the analysis object (prop: analysis), whose
  * dynamic_result field holds the backend's result. Layout, top to bottom: VerdictHeader, the
@@ -37,11 +40,26 @@ import ArtifactsTab from './components/ArtifactsTab.jsx';
 import MitreTab from './components/MitreTab.jsx';
 import CoverageTab from './components/CoverageTab.jsx';
 
+const OBSERVATION_END_LABELS = {
+  process_exited: 'the process exited during monitoring',
+  timeout: 'the bounded monitoring period was reached',
+  manual_stop: 'stopped by the operator',
+  manual_finish: 'the manual inspection window was finished by the operator',
+  launch_failed: 'the launch failed',
+  uac_denied: 'the guest UAC elevation request was denied',
+  uac_timeout: 'the guest UAC elevation prompt timed out',
+};
+
+function observationEndLabel(reason) {
+  return OBSERVATION_END_LABELS[reason] || 'observation ended';
+}
+
 const INSPECTION_END_LABELS = {
   expired: 'ended at expiry',
-  manual_stop: 'stopped by the operator without execution',
-  manual_continue: 'continued by the operator',
-  auto_continue: 'expired with automatic execution explicitly enabled',
+  manual_stop: 'stopped by the operator',
+  manual_finish: 'finished by the operator and cleaned up',
+  manual_continue: 'continued by the operator (older result)',
+  auto_continue: 'expired with automatic execution (older result)',
 };
 
 function inspectionEndLabel(reason) {
@@ -103,6 +121,21 @@ export default function DynamicResultView({ analysis, onRefresh }) {
         </div>
       ) : null}
 
+      {result.environment?.privilege_mode === 'administrator' || preflight?.privilege_mode === 'administrator' ? (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-400/30 bg-amber-500/[0.08] px-5 py-4 text-sm text-amber-100">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+          <div>
+            <p className="font-semibold">Administrator guest mode</p>
+            <p className="mt-0.5 text-xs text-amber-200/80">
+              The dedicated guest account is a local Administrator, so a sample that requests
+              elevation can make system-wide changes inside the guest. UAC stays enabled and the
+              guest still asks for consent; the VM is treated as disposable and is restored from
+              the clean snapshot before each run.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <Card className="p-4">
           <div className="flex items-center justify-between gap-2">
@@ -114,6 +147,12 @@ export default function DynamicResultView({ analysis, onRefresh }) {
               ? 'Guest isolation, VM identity, powered-off snapshot, and tooling verified.'
               : preflight?.blocked_reason || 'Execution preflight did not run.'}
           </p>
+          {preflight?.privilege_mode ? (
+            <p className="mt-1.5 text-xs text-slate-400">
+              Verified guest role:{' '}
+              <span className="font-mono text-slate-200">{preflight.privilege_mode}</span>
+            </p>
+          ) : null}
           {preflight?.checks?.length ? (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               {preflight.checks.map((chk) => (
@@ -147,6 +186,28 @@ export default function DynamicResultView({ analysis, onRefresh }) {
               <div>
                 <span className="text-slate-500">Launched: </span>
                 <span>{formatDateTime(execution.launched_at)}</span>
+              </div>
+            ) : null}
+            {execution?.privilege_mode ? (
+              <div>
+                <span className="text-slate-500">Guest role: </span>
+                <span className="font-mono text-slate-200">{execution.privilege_mode}</span>
+              </div>
+            ) : null}
+            {execution?.uac_status && execution.uac_status !== 'unknown' ? (
+              <div>
+                <span className="text-slate-500">UAC: </span>
+                <span
+                  className={
+                    execution.uac_status === 'denied' || execution.uac_status === 'timed_out'
+                      ? 'text-rose-300'
+                      : execution.uac_status === 'awaiting_approval'
+                        ? 'text-amber-300'
+                        : 'text-slate-200'
+                  }
+                >
+                  {execution.uac_status.replace(/_/g, ' ')}
+                </span>
               </div>
             ) : null}
             {execution?.termination_attempted || execution?.termination_confirmed !== null && execution?.termination_confirmed !== undefined ? (
@@ -201,14 +262,17 @@ export default function DynamicResultView({ analysis, onRefresh }) {
       {result.inspection ? (
         <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-5 py-4">
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-            Pre-execution manual inspection window
+            {result.inspection.phase === 'pre_execution' ? 'Pre-execution manual inspection window' : 'Post-execution manual inspection window'}
           </p>
           <p className="mt-1 text-sm text-slate-300">
-            The sample was staged and verified, then left available from{' '}
+            The VM was kept running from{' '}
             {formatDateTime(result.inspection.started_at)} until{' '}
             {formatDateTime(result.inspection.expires_at)} (
             {inspectionEndLabel(result.inspection.ended_reason)}).
-            {executed ? '' : ' It was not executed.'}
+            {result.inspection.process_state
+              ? ` The sample process was ${result.inspection.process_state}.`
+              : ''}
+            {executed ? '' : ' The sample was not executed.'}
           </p>
         </div>
       ) : null}
@@ -216,7 +280,7 @@ export default function DynamicResultView({ analysis, onRefresh }) {
       {result.post_execution_inspection ? (
         <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-5 py-4">
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-            Post-execution manual inspection window
+            Post-execution manual inspection window (legacy)
           </p>
           <p className="mt-1 text-sm text-slate-300">
             The guest was left running from{' '}
@@ -224,6 +288,24 @@ export default function DynamicResultView({ analysis, onRefresh }) {
             {formatDateTime(result.post_execution_inspection.expires_at)} (
             {inspectionEndLabel(result.post_execution_inspection.ended_reason)}), then the sample
             and artifacts were removed and the VM powered off.
+          </p>
+        </div>
+      ) : null}
+
+      {result.observation ? (
+        <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-5 py-4">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+            Post-launch process monitoring
+          </p>
+          <p className="mt-1 text-sm text-slate-300">
+            The sample was launched and monitored for up to {result.observation.planned_seconds}s
+            ({observationEndLabel(result.observation.ended_reason)}) while the manual inspection
+            window was open.
+            {result.observation.process_running_after === true
+              ? ' The process was still visible when monitoring ended and remained available for manual inspection.'
+              : result.observation.process_running_after === false
+                ? ' The process had exited; the VM stayed available for inspection.'
+                : ''}
           </p>
         </div>
       ) : null}

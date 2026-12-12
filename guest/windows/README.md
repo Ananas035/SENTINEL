@@ -11,8 +11,8 @@ Nothing in this folder is ever executed on the host, and the backend never downl
 | **VMware Tools** | VMware Workstation guest ISO | Matches host VMware Workstation | `SYSTEM` service (`VMTools`) | Required for `vmrun` guest operations (`copyFileFromHostToGuest`, `copyFileFromGuestToHost`, `runProgramInGuest`, `listProcessesInGuest`, `killProcessInGuest`, `fileExistsInGuest`, `deleteFileInGuest`). |
 | **Microsoft Sysinternals Sysmon** (`Sysmon64.exe`) | Official Microsoft Sysinternals (`https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon`) | Pinned manually by operator at install time; verify Microsoft Authenticode signature and SHA-256 (`tools-manifest.json`) | Kernel driver + `SYSTEM` service (`Sysmon64`) | Records Event IDs `1` (process create), `3` (network connect), `5` (process terminate), `11` (file create), `12/13/14` (registry), `22` (DNS). |
 | **`sysmon-config.xml`** | This repository (`guest/windows/sysmon-config.xml`) | Schema `4.90`, pinned SHA-256 in `tools-manifest.json` | Read-only to guest user | Scopes Sysmon to the exact Event IDs expected by `telemetry.py` and suppresses noisy events. |
-| **Windows PowerShell 5.1** | Built-in Windows OS (`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`) | Built-in OS component | Standard user (`VMWARE_GUEST_USER`) | Executes the fixed, reviewed collector, preflight, and launcher scripts without shell-interpolated user input. |
-| **`preflight-check.ps1`** | This repository (`guest/windows/collector/preflight-check.ps1`) | Pinned SHA-256 in `tools-manifest.json` | Read/execute only (`RX`) for `VMWARE_GUEST_USER` | Verifies non-admin guest identity, sample SHA-256, Sysmon + collector readiness, writable telemetry directory, and fail-closed active network isolation. |
+| **Windows PowerShell 5.1** | Built-in Windows OS (`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`) | Built-in OS component | Dedicated guest account (`VMWARE_GUEST_USER`) | Executes the fixed, reviewed collector, preflight, and launcher scripts without shell-interpolated user input. |
+| **`preflight-check.ps1`** | This repository (`guest/windows/collector/preflight-check.ps1`) | Pinned SHA-256 in `tools-manifest.json` | Read/execute only (`RX`) for `VMWARE_GUEST_USER` | Verifies the configured guest role, sample SHA-256, Sysmon + collector readiness, writable telemetry directory, and fail-closed active network isolation. |
 | **`export-sysmon.ps1`** | This repository (`guest/windows/collector/export-sysmon.ps1`) | Pinned SHA-256 in `tools-manifest.json` | Read/execute only (`RX`) for `VMWARE_GUEST_USER` (`Event Log Readers`) | Records start baseline and exports Sysmon events as JSONL to `VMWARE_GUEST_TELEMETRY_PATH`. |
 | **`launch-sample.ps1`** | This repository (`guest/windows/collector/launch-sample.ps1`) | Pinned SHA-256 in `tools-manifest.json` | Read/execute only (`RX`) for `VMWARE_GUEST_USER` | Re-verifies staged `.exe` SHA-256, launches with `Start-Process -PassThru`, and records PID/launch timestamp. |
 
@@ -30,10 +30,10 @@ Nothing in this folder is ever executed on the host, and the backend never downl
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install-guest-tools.ps1 `
      -SysmonExePath .\Sysmon64.exe `
-     -GuestUser analyst `
+     -GuestUser <GuestUser> `
      -ExpectedSysmonSha256 <SHA256_HEX>
    ```
-5. Log out and sign in once as `analyst` (`VMWARE_GUEST_USER`) so the `Event Log Readers` group membership takes effect and the Desktop folder exists. Confirm `export-sysmon.ps1 -Mode Check` succeeds as `analyst`:
+5. Log out and sign in once as the guest account (`VMWARE_GUEST_USER`) so the `Event Log Readers` membership takes effect and the Desktop folder exists. Confirm `export-sysmon.ps1 -Mode Check` succeeds as that account:
    ```powershell
    powershell -NoProfile -File C:\Sentinel\collector\export-sysmon.ps1 `
      -Mode Check `

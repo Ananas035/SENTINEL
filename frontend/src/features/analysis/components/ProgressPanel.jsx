@@ -6,12 +6,18 @@
  * progress bar, and the full list of stages for the run's mode (from stepsForMode in
  * lib/format.js) marked done, active or pending. A short hint is shown for the active stage.
  *
- * While the manual inspection window is open (analysis.vm_inspection), a prominent countdown
- * shows what happens at expiry, explains whether the sample may be executed, and offers two
- * distinct actions: "Finish inspection and continue" (which can lead to execution through the
- * fail-closed preflight) and "Stop inspection and clean up now" (cleanup only). The countdown is
- * computed locally from the window's expiry time and ticks every second; the stage, state and
- * the execution flags still come from the backend.
+ * The full Dynamic timeline is shown from the first render with future stages visible as
+ * pending; the layout is stable regardless of whether execution is enabled or not.
+ *
+ * During automated launch the panel shows the launch/UAC state and a "Stop analysis and clean
+ * up now" button. After a confirmed launch the host waits, with a bound, for the sample's
+ * interactive application window; while Windows is at UAC or the window is not ready yet, no
+ * manual countdown is shown. Only when the window exists does the post-launch manual inspection
+ * window open: the panel shows the remaining time, the process state (running, exited, or
+ * terminated), the PID/name and guest role, and two distinct actions: "Finish manual inspection
+ * and clean up" (collects final telemetry and cleans up) and "Stop analysis and clean up now"
+ * (terminates the guest process if still running, collects safe telemetry, then cleans up
+ * immediately). Sysmon collection stays active throughout.
  *
  * The percentage is only an estimate based on the stage position, and it is capped at 95% so
  * the bar never claims completion before the backend reports it. This panel does not poll;
@@ -20,8 +26,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Clock3, Loader2, Radio, Timer } from 'lucide-react';
 import { Badge, Card, CardHeader, CopyButton, ProgressBar } from '../../../components/ui.jsx';
-import ContinueInspectionButton from './ContinueInspectionButton.jsx';
+import FinishInspectionButton from './FinishInspectionButton.jsx';
 import StopVmButton from './StopVmButton.jsx';
+import { useMeta } from '../../../lib/useMeta.js';
 import {
   formatDateTime,
   formatDuration,
@@ -42,15 +49,20 @@ const STEP_HINTS = {
   reverting_snapshot: 'Restoring the clean snapshot.',
   starting_vm: 'Booting the isolated Windows guest.',
   waiting_for_tools: 'Waiting for the VMware Tools handshake.',
-  staging_sample: 'Copying the uploaded sample to the guest desktop and verifying its hash.',
+  staging_sample: 'Copying the uploaded sample to the guest desktop.',
+  verifying_hash: 'Re-reading the guest copy and comparing its SHA-256 with the uploaded sample.',
   execution_preflight:
     'Running fail-closed checks: VM identity, powered-off snapshot, tooling/collector readiness, guest hash, and active network isolation.',
   starting_collector: 'Starting/confirming the reviewed Sysmon collector baseline inside the guest.',
   executing_sample:
-    'Launching the verified sample inside the isolated guest under a bounded timeout.',
-  collecting_telemetry: 'Exporting guest Sysmon JSONL telemetry and importing it on the host.',
+    'Launching the verified sample inside the isolated guest. The manual inspection window opens only after the sample process and its application window are confirmed.',
+  awaiting_app_window:
+    'Waiting for the launched sample to present its interactive application window. No countdown starts until that window exists.',
+  observing_execution:
+    'Bounded process monitoring. It runs while the manual inspection window is open and never delays or closes the window.',
   inspection_window:
-    'The sample is staged and verified; the VM stays running for manual inspection. It is not executed.',
+    'Post-launch manual inspection: the sample has been launched and the VM is available for interactive analysis while Sysmon collection stays active.',
+  collecting_telemetry: 'Exporting guest Sysmon JSONL telemetry and importing it on the host.',
   cleaning_up: 'Removing the staged sample and temporary collector output, and powering the VM off.',
   dynamic_complete: 'Cleanup completed and the VM is powered off.',
   reporting: 'Building the deterministic report, graph and recommendations.',
@@ -59,6 +71,10 @@ const STEP_HINTS = {
 
 export default function ProgressPanel({ analysis }) {
   const [now, setNow] = useState(() => Date.now());
+  const { meta } = useMeta();
+  // Unknown meta means "assume the normal execution flow" so the full timeline is stable from
+  // the first render; only an explicit execution_enabled=false switches to the staging-only list.
+  const executionEnabled = meta?.dynamic?.execution_enabled !== false;
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -66,8 +82,8 @@ export default function ProgressPanel({ analysis }) {
   }, []);
 
   const steps = useMemo(
-    () => stepsForMode(analysis.mode, analysis),
-    [analysis.mode, analysis.stage, analysis.vm_execution, analysis.vm_inspection?.execution_enabled],
+    () => stepsForMode(analysis.mode, { executionEnabled }),
+    [analysis.mode, executionEnabled],
   );
   const currentIndex = Math.max(0, steps.indexOf(analysis.stage));
   const stageKnown = steps.includes(analysis.stage);
@@ -85,11 +101,22 @@ export default function ProgressPanel({ analysis }) {
   const isQueued = analysis.status === 'queued';
 
   const inspection = analysis.vm_inspection;
+  const inspectionState = inspection?.state;
+  // The window is only open while the backend says so. After finish/stop/expiry the engine
+  // publishes state=collecting (or cleaning) and window_open=false; the countdown must stop
+  // immediately even though the VM is still doing the final export/import.
+  const inspectionWindowOpen =
+    Boolean(inspection) &&
+    inspection.window_open !== false &&
+    !inspection.ended_at &&
+    !['collecting', 'cleaning'].includes(inspectionState);
+  const inspectionCollecting = inspectionState === 'collecting';
   const inspectionStart = parseDateTime(inspection?.started_at);
   const inspectionExpires = parseDateTime(inspection?.expires_at);
-  const inspectionRemaining = inspectionExpires
-    ? Math.max(0, inspectionExpires.getTime() - now)
-    : 0;
+  const inspectionRemaining =
+    inspectionWindowOpen && inspectionExpires
+      ? Math.max(0, inspectionExpires.getTime() - now)
+      : 0;
   const inspectionTotal =
     inspectionStart && inspectionExpires
       ? inspectionExpires.getTime() - inspectionStart.getTime()
@@ -97,17 +124,25 @@ export default function ProgressPanel({ analysis }) {
   const inspectionElapsed = inspectionStart
     ? Math.max(0, now - inspectionStart.getTime())
     : 0;
-  const inspectionPercent =
-    inspectionTotal > 0
+  const inspectionPercent = !inspection
+    ? 0
+    : inspectionWindowOpen && inspectionTotal > 0
       ? Math.min(100, Math.max(0, (inspectionElapsed / inspectionTotal) * 100))
-      : 0;
-  const inspectionCleaning = inspection?.state === 'cleaning';
-  const inspectionPhase = inspection?.phase || 'pre_execution';
-  const postExecutionInspection = inspectionPhase === 'post_execution';
-  const executionArmed =
-    !postExecutionInspection && Boolean(inspection?.execution_enabled);
-  const autoExecutes =
-    executionArmed && Boolean(inspection?.auto_execute_after_inspection);
+      : 100;
+  const inspectionCleaning = inspectionState === 'cleaning';
+  const inspectionPhase = inspection?.phase || 'post_execution';
+  const processState =
+    inspection?.process_state ?? inspection?.process_running ?? inspection?.execution_status ?? 'unknown';
+  const processLabel =
+    processState === true || processState === 'running'
+      ? 'Sample process is running'
+      : processState === false || processState === 'exited'
+        ? 'Sample process exited'
+        : ['stopped', 'timed_out', 'terminated'].includes(processState)
+          ? 'Sample process was terminated'
+          : processState === 'launching'
+            ? 'Sample process is launching'
+            : 'Sample process state unknown';
 
   const execution = analysis.vm_execution;
   const executionStart = parseDateTime(execution?.started_at);
@@ -127,6 +162,46 @@ export default function ProgressPanel({ analysis }) {
       ? Math.min(100, Math.max(0, (executionElapsed / executionTotal) * 100))
       : 0;
   const executionCleaning = execution?.state === 'cleaning';
+  const isObserving =
+    execution?.state === 'observing' || analysis.stage === 'observing_execution';
+  const awaitingUac = execution?.uac_status === 'awaiting_approval';
+  const privilegeMode = execution?.privilege_mode;
+  // The host only opens the manual window after the fixed guest probe confirms the launched
+  // sample's interactive window. These states are distinct from "manual inspection started".
+  const executionWindowState = execution?.window_state || 'not_checked';
+  const awaitingAppWindow = executionWindowState === 'waiting';
+  const appWindowReady = executionWindowState === 'ready';
+  const appWindowFailed = ['timeout', 'exited', 'manual_stop'].includes(executionWindowState);
+  const executionHeadline = executionCleaning
+    ? 'Cleaning up'
+    : awaitingUac
+      ? 'Waiting for guest UAC approval'
+      : awaitingAppWindow
+        ? 'Waiting for the application window'
+        : appWindowReady
+          ? 'Application window ready'
+          : appWindowFailed
+            ? executionWindowState === 'exited'
+              ? 'Sample exited before a window appeared'
+              : executionWindowState === 'manual_stop'
+                ? 'Stopped while waiting for the window'
+                : 'Application window did not appear'
+            : isObserving
+              ? 'Manual inspection in progress'
+              : 'Launching the staged sample';
+  const executionDetail = executionCleaning
+    ? 'terminating and cleaning up'
+    : awaitingUac
+      ? 'approve or deny the prompt in the VM console; nothing is launched until it is approved'
+      : awaitingAppWindow
+        ? 'the sample process is running; the manual inspection window opens only when its application window appears'
+        : appWindowReady
+          ? 'opening the manual inspection window'
+          : appWindowFailed
+            ? 'no manual inspection window will open; telemetry is collected and the VM is cleaned up'
+            : isObserving
+              ? 'bounded process monitor is running during the inspection window'
+              : 'confirming the automatic launch';
 
   return (
     <Card>
@@ -182,21 +257,46 @@ export default function ProgressPanel({ analysis }) {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-300/80">
-                  Controlled guest execution
+                  Automated sample execution
                 </p>
                 <p className="mt-1 font-mono text-2xl font-semibold text-amber-100">
-                  {formatDuration(executionRemaining)}
+                  {isObserving || executionCleaning
+                    ? formatDuration(executionRemaining)
+                    : executionHeadline}
                 </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  {executionCleaning ? 'terminating and cleaning up' : 'remaining before automatic termination'}
-                </p>
+                <p className="mt-0.5 text-[11px] text-slate-400">{executionDetail}</p>
                 <p className="mt-0.5 text-[11px] text-slate-400">
                   {execution.pid ? `PID ${execution.pid}` : 'Launching process'}
                   {execution.process_name ? ` · ${execution.process_name}` : ''} · VM {execution.vm_state || 'running'}
+                  {privilegeMode ? ` · ${privilegeMode === 'administrator' ? 'administrator' : 'standard'} guest` : ''}
+                  {execution.window_title ? ` · window "${execution.window_title}"` : ''}
                 </p>
               </div>
-              <Badge tone={executionCleaning ? 'warn' : 'info'} dot>
-                {executionCleaning ? 'Cleaning up' : 'Executing'}
+              <Badge
+                tone={
+                  executionCleaning || appWindowFailed
+                    ? 'warn'
+                    : awaitingUac || awaitingAppWindow
+                      ? 'warn'
+                      : appWindowReady
+                        ? 'safe'
+                        : 'info'
+                }
+                dot
+              >
+                {executionCleaning
+                  ? 'Cleaning up'
+                  : awaitingUac
+                    ? 'Awaiting guest UAC approval'
+                    : awaitingAppWindow
+                      ? 'Awaiting application window'
+                      : appWindowReady
+                        ? 'Window ready'
+                        : appWindowFailed
+                          ? 'No application window'
+                          : isObserving
+                            ? 'Observing'
+                            : 'Executing'}
               </Badge>
             </div>
             <ProgressBar
@@ -212,8 +312,9 @@ export default function ProgressPanel({ analysis }) {
               ) : (
                 <StopVmButton
                   analysisId={analysis.analysis_id}
-                  label="Stop execution and clean up now"
+                  label="Stop analysis and clean up now"
                   busyLabel="Stopping…"
+                  acceptedLabel="Cleaning up…"
                   successText="Execution stopped; telemetry collected and VM powered off."
                   title="Terminate the guest process, export telemetry, remove artifacts, and power the VM off"
                 />
@@ -227,80 +328,104 @@ export default function ProgressPanel({ analysis }) {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-cyan-300/80">
-                  Manual inspection window
+                  {inspectionCleaning
+                    ? 'Cleanup in progress'
+                    : inspectionCollecting
+                      ? 'Final telemetry collection'
+                      : 'Manual inspection window'}
                 </p>
                 <p className="mt-1 font-mono text-2xl font-semibold text-cyan-100">
-                  {formatDuration(inspectionRemaining)}
+                  {inspectionWindowOpen ? formatDuration(inspectionRemaining) : '0:00'}
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-400">
-                  {inspectionCleaning ? 'left when cleanup started' : 'remaining before automatic cleanup'}
+                  {inspectionCleaning
+                    ? 'inspection ended; cleanup is running'
+                    : inspectionCollecting
+                      ? 'inspection ended; collecting the final cumulative telemetry'
+                      : 'remaining before automatic cleanup'}
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-500">
-                  VM {inspection.vm_state || 'running'} · cleanup{' '}
+                  VM {inspection.vm_state || 'running'} · {processLabel} · cleanup{' '}
                   {inspection.cleanup_status || 'pending'}
                 </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {inspection.execution_pid
+                    ? `PID ${inspection.execution_pid}`
+                    : 'PID pending'}
+                  {inspection.execution_process_name
+                    ? ` · ${inspection.execution_process_name}`
+                    : ''}
+                  {inspection.privilege_mode
+                    ? ` · ${inspection.privilege_mode === 'administrator' ? 'administrator' : 'standard'} guest`
+                    : ''}
+                  {inspection.uac_status && inspection.uac_status !== 'unknown'
+                    ? ` · UAC ${inspection.uac_status.replace(/_/g, ' ')}`
+                    : ''}
+                  {' · Sysmon collection active'}
+                </p>
               </div>
-              <Badge tone={inspectionCleaning ? 'warn' : 'info'} dot>
-                {inspectionCleaning ? 'Cleaning up' : 'Sample staged'}
+              <Badge tone={inspectionWindowOpen ? 'info' : 'warn'} dot>
+                {inspectionCleaning
+                  ? 'Cleaning up'
+                  : inspectionCollecting
+                    ? 'Finalizing'
+                    : 'Inspecting'}
               </Badge>
             </div>
             <ProgressBar
-              value={inspectionCleaning ? 100 : inspectionPercent}
-              tone={inspectionCleaning ? 'warn' : 'info'}
+              value={inspectionPercent}
+              tone={inspectionWindowOpen ? 'info' : 'warn'}
               className="mt-3"
             />
             <p className="mt-3 text-[11px] leading-relaxed text-slate-300">
-              The sample is staged on the guest desktop and its SHA-256 was verified.{' '}
-              {postExecutionInspection ? (
-                <>Controlled execution has finished; the VM stays running for inspection until cleanup.</>
-              ) : executionArmed ? (
+              {inspectionWindowOpen ? (
                 <>
-                  It has <span className="font-semibold text-cyan-200">not been executed</span> yet:
-                  finishing the inspection lets Sentinel run the fail-closed preflight and then
-                  execute it, and it only runs automatically if that was explicitly enabled.
+                  The sample was automatically launched, its application window became available,
+                  and this inspection window then opened. The VM stays running so you can interact
+                  with it, and Sysmon telemetry collection remains active throughout.{' '}
+                  {inspectionPhase === 'post_execution'
+                    ? 'Finish the inspection to collect remaining telemetry and clean up, or stop the analysis immediately.'
+                    : 'Expiry or "finish" will advance to telemetry collection and cleanup.'}
                 </>
               ) : (
                 <>
-                  It has <span className="font-semibold text-cyan-200">not been executed</span>;
-                  sample execution is disabled server-side, so continuing or expiry only cleans up.
+                  The inspection window has ended. Finish and stop actions are disabled while the
+                  sample is terminated and the final telemetry is collected and imported. Cleanup
+                  follows and is reported only after it is verified.
                 </>
               )}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              {inspectionExpires
-                ? autoExecutes
-                  ? `Automatic execution at ${formatDateTime(inspection.expires_at)}: the verified sample is launched only after the fail-closed preflight passes.`
-                  : postExecutionInspection
-                    ? `Automatic cleanup at ${formatDateTime(inspection.expires_at)}: the staged sample and artifacts are removed and the VM is powered off.`
-                    : `Automatic cleanup at ${formatDateTime(inspection.expires_at)}: the sample is removed and the VM is powered off. It will NOT be executed automatically.`
-                : 'Automatic cleanup removes the sample and powers the VM off.'}
+              {inspectionWindowOpen && inspectionExpires
+                ? `Automatic cleanup at ${formatDateTime(inspection.expires_at)}: the staged sample and artifacts are removed and the VM is powered off.`
+                : inspectionCollecting
+                  ? 'Final Sysmon export and import are running before cleanup.'
+                  : inspectionCleaning
+                    ? 'Removing the staged sample and artifacts, then powering the VM off.'
+                    : 'Automatic cleanup removes the sample and powers the VM off.'}
             </p>
             <div className="mt-3 flex flex-wrap items-start justify-end gap-2">
-              {inspectionCleaning ? (
-                <span className="inline-flex items-center gap-2 text-xs text-amber-200">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Cleanup is running…
-                </span>
-              ) : (
+              {inspectionWindowOpen ? (
                 <>
-                  {postExecutionInspection ? (
-                    <ContinueInspectionButton
-                      analysisId={analysis.analysis_id}
-                      postExecution
-                    />
-                  ) : executionArmed ? (
-                    <ContinueInspectionButton
-                      analysisId={analysis.analysis_id}
-                      willExecute
-                    />
-                  ) : null}
+                  <FinishInspectionButton analysisId={analysis.analysis_id} />
                   <StopVmButton
                     analysisId={analysis.analysis_id}
-                    label="Stop inspection and clean up now"
+                    label="Stop analysis and clean up now"
                     busyLabel="Cleaning up…"
-                    successText="Inspection ended; the sample was removed and the VM stopped."
-                    title="End the inspection without executing, remove the staged sample, and power the VM off"
+                    acceptedLabel="Cleaning up…"
+                    successText="Analysis stopped; telemetry collected and VM powered off."
+                    title="Terminate the guest process if still running, collect safe telemetry, remove the staged sample, and power the VM off"
                   />
                 </>
+              ) : (
+                <span className="inline-flex items-center gap-2 text-xs text-amber-200">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {inspectionCleaning
+                    ? 'Cleanup is running…'
+                    : inspectionCollecting
+                      ? 'Collecting final telemetry…'
+                      : 'Inspection ended; cleanup is starting…'}
+                </span>
               )}
             </div>
           </div>
@@ -366,10 +491,12 @@ export default function ProgressPanel({ analysis }) {
           })}
         </ol>
 
-        {analysis.mode !== 'static' && !execution ? (
+        {analysis.mode !== 'static' && !execution && !inspection ? (
           <p className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-2.5 text-[11px] leading-relaxed text-amber-200/80">
-            This run restores and boots the VM, stages and verifies the sample, and either runs fail-closed
-            controlled execution (when enabled server-side) or opens a manual inspection window before cleanup.
+            This run restores and boots the VM, stages and verifies the sample, automatically
+            executes it, waits with a bound for its application window, and only then opens the
+            post-launch manual inspection window while the bounded process monitor and Sysmon
+            collection stay active (when execution is enabled server-side).
           </p>
         ) : null}
 

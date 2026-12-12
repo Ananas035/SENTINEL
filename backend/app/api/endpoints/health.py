@@ -42,6 +42,8 @@ async def meta(settings: SettingsDep) -> dict:
         "dynamic": {
             "profiles": dyn.profiles,
             "execution_enabled": settings.vmware.execution_enabled,
+            "guest_privilege": settings.vmware.expected_guest_privilege,
+            "uac_timeout_seconds": settings.vmware.uac_timeout_seconds,
             "inspection_seconds": settings.vmware.inspection_seconds,
             "observation_seconds": {
                 "default": dyn.observation_seconds_default,

@@ -1,0 +1,11 @@
+# Guest tooling bytes are pinned by SHA-256 in guest/windows/tools-manifest.json and
+# re-verified by the backend immediately before every dynamic run. A Windows checkout with
+# core.autocrlf=true would otherwise rewrite LF to CRLF, change the hash, and make the
+# reviewed guest copies look "tampered with". Force LF so the bytes are identical on every
+# platform and in every transfer.
+guest/windows/*.ps1 text eol=lf
+guest/windows/collector/*.ps1 text eol=lf
+guest/windows/*.json text eol=lf
+guest/windows/*.xml text eol=lf
+guest/windows/test/*.cs text eol=lf
+guest/windows/test/*.manifest text eol=lf

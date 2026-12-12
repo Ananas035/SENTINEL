@@ -15,10 +15,11 @@
       "name": "sysmon",
       "binary": "Sysmon64.exe",
       "source": "https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon",
-      "version": "operator-pinned-v15+",
-      "sha256": "OPERATOR_SET_PINNED_SYSMON64_SHA256",
+      "version": "15.30.0.0",
+      "sha256": "1a5186d20f3ac172036ae67838dfd2368767ee2ff2bc551e9dfbb8eafdaab551",
+      "archive_sha256": "87b176c29e4be8a943136d5eec5ff1a2bc0089778722597b6d67caf1317dd2e1",
       "authenticode_signer": "Microsoft Corporation",
-      "required_permissions": "SYSTEM kernel driver and service (Sysmon64); low-privilege guest user needs Event Log Readers membership",
+      "required_permissions": "SYSTEM kernel driver and service (Sysmon64); dedicated guest user needs Event Log Readers membership",
       "purpose": "Kernel-level event logging (EventIDs 1, 3, 5, 11, 12, 13, 14, 22)"
     },
     {
@@ -41,25 +42,25 @@
     "preflight-check.ps1": {
       "repo_path": "guest/windows/collector/preflight-check.ps1",
       "guest_path": "C:\\Sentinel\\collector\\preflight-check.ps1",
-      "sha256": "4ce66c9d7ab6ad9314575ea800c583131900da09b716ff7aa612bbd921e73f29",
+      "sha256": "a54666db439d828aad03e5f758f699414eed98f6a9812fa5a370a008a73d1056",
       "required_permissions": "Read/Execute (RX) for VMWARE_GUEST_USER"
     },
     "export-sysmon.ps1": {
       "repo_path": "guest/windows/collector/export-sysmon.ps1",
       "guest_path": "C:\\Sentinel\\collector\\export-sysmon.ps1",
-      "sha256": "2efd43ef64b38fdeade7957992f24e47ca76c0d90eb93118bb6fbcdaa7ba7a83",
+      "sha256": "e49c480a7fb95d5db68c02ce14f1bee92b62e8619f4e281df51d0a2af6e535e1",
       "required_permissions": "Read/Execute (RX) for VMWARE_GUEST_USER + Event Log Readers"
     },
     "launch-sample.ps1": {
       "repo_path": "guest/windows/collector/launch-sample.ps1",
       "guest_path": "C:\\Sentinel\\collector\\launch-sample.ps1",
-      "sha256": "9c14a2c3afc9ce815de9551d4bce35641fa69d46efd93a6cb6363bb5f41d75c9",
+      "sha256": "9c3bbd61b26d50f2530b39683f362c42e4c1553322f4e4115a9c96ccdde57a7b",
       "required_permissions": "Read/Execute (RX) for VMWARE_GUEST_USER"
     },
     "install-guest-tools.ps1": {
       "repo_path": "guest/windows/install-guest-tools.ps1",
       "guest_path": "operator-only (not kept in runtime snapshot)",
-      "sha256": "bd219fe8e00d2ceaa15ca49c144eff4006c178d2cd7ba56dc87b6d282d9b0868",
+      "sha256": "2a5603a98b86e14c55cf93a42720cd19efb0940d06f05af5d0771d561209f2f5",
       "required_permissions": "Administrator (one-time offline VM prep)"
     }
   }

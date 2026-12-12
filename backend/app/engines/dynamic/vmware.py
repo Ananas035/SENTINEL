@@ -83,6 +83,68 @@ _CLEAR_READ_ONLY_SCRIPT = (
     "$i = Get-Item -LiteralPath $p -Force -ErrorAction Stop; "
     "if ($i.IsReadOnly) { $i.IsReadOnly = $false } } }"
 )
+# A fixed, reviewed probe for one launched PID's interactive application window. It runs in the
+# guest console session (the window exists there) without activating anything, and writes a
+# small JSON report that the host reads. Neither the PID nor the output path is interpolated into
+# the script; both are separate arguments, like the read-only helper above.
+#
+# The window is found by enumerating top-level windows with user32 (EnumWindows) and matching the
+# PID, so a medium-integrity probe can see the window of an elevated sample whose process object
+# it may not be allowed to open. Liveness uses the WMI process list for the same reason; an
+# unanswered liveness query keeps the probe `pending` instead of falsely claiming the process
+# exited. The probe never clicks, activates, or answers a UAC prompt.
+_WINDOW_PROBE_CS = (
+    "using System;using System.Runtime.InteropServices;using System.Text;"
+    "public class SentinelWindowProbe{"
+    "public delegate bool EnumWindowsProc(IntPtr hWnd,IntPtr lParam);"
+    "[DllImport(\"user32.dll\")]public static extern bool EnumWindows(EnumWindowsProc cb,IntPtr lParam);"
+    "[DllImport(\"user32.dll\")]public static extern uint GetWindowThreadProcessId(IntPtr hWnd,out uint pid);"
+    "[DllImport(\"user32.dll\")]public static extern bool IsWindowVisible(IntPtr hWnd);"
+    "[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText("
+    "IntPtr hWnd,StringBuilder text,int count);"
+    "[DllImport(\"user32.dll\")]public static extern IntPtr GetWindow(IntPtr hWnd,uint cmd);"
+    "public static string Find(int target){IntPtr found=IntPtr.Zero;"
+    "EnumWindows(delegate(IntPtr h,IntPtr l){uint pid;GetWindowThreadProcessId(h,out pid);"
+    "if(pid==(uint)target&&IsWindowVisible(h)&&GetWindow(h,4)==IntPtr.Zero){found=h;return false;}"
+    "return true;},IntPtr.Zero);if(found==IntPtr.Zero){return \"\";}"
+    "StringBuilder sb=new StringBuilder(512);GetWindowText(found,sb,sb.Capacity);"
+    "return found.ToInt64().ToString()+\"|\"+sb.ToString();}}"
+)
+_WINDOW_PROBE_SCRIPT = (
+    "& { $targetPid = [int]$args[0]; $outputPath = [string]$args[1]; "
+    "$state = 'unknown'; $title = $null; $handle = [int64]0; $proc = $null; "
+    "$probe = $null; "
+    "try { Add-Type -TypeDefinition '"
+    + _WINDOW_PROBE_CS
+    + "' -ErrorAction Stop; $probe = [SentinelWindowProbe] } catch { $probe = $null }; "
+    "if ($null -ne $probe) { "
+    "$found = $probe::Find($targetPid); "
+    "$alive = $null; "
+    "try { $proc = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $targetPid) "
+    "-ErrorAction Stop; $alive = $null -ne $proc } catch { $alive = $null }; "
+    "if ($alive -eq $false) { $state = 'exited' } "
+    "elseif ($found) { $parts = $found.Split('|', 2); $handle = [int64]$parts[0]; "
+    "if ($parts.Length -gt 1) { $title = [string]$parts[1] }; $state = 'ready' } "
+    "else { $state = 'pending' } } "
+    "else { "
+    "try { $proc = Get-Process -Id $targetPid -ErrorAction Stop; "
+    "if ($proc.HasExited) { $state = 'exited' } else { "
+    "$handle = [int64]$proc.MainWindowHandle; "
+    "if ($handle -ne 0) { $state = 'ready'; $title = [string]$proc.MainWindowTitle } "
+    "else { $state = 'pending' } } } catch { $state = 'unknown' } }; "
+    "$procName = $null; "
+    "if ($null -ne $proc) { "
+    "if ($proc.PSObject.Properties['Name']) { $procName = [string]$proc.Name } "
+    "elseif ($proc.PSObject.Properties['ProcessName']) { $procName = [string]$proc.ProcessName } }; "
+    "$payload = [ordered]@{ checked_at_utc = (Get-Date).ToUniversalTime().ToString('o'); "
+    "pid = $targetPid; status = $state; window_handle = $handle; window_title = $title; "
+    "process_name = $procName }; "
+    "$directory = Split-Path -Parent $outputPath; "
+    "if ($directory -and -not (Test-Path -LiteralPath $directory -PathType Container)) { "
+    "New-Item -ItemType Directory -Path $directory -Force | Out-Null }; "
+    "$json = $payload | ConvertTo-Json -Depth 4 -Compress; "
+    "[System.IO.File]::WriteAllText($outputPath, $json, (New-Object System.Text.UTF8Encoding($false))) }"
+)
 # vmrun/VMware Tools answers that mean the guest could not be asked at all (for example the VM is
 # powered off), as opposed to the guest refusing a specific path.
 _UNREACHABLE_MARKERS = (
@@ -540,12 +602,25 @@ class VmwareController:
         program: str,
         *args: str,
         no_wait: bool = False,
+        interactive: bool = False,
+        active_window: bool = True,
         timeout: float | None = None,
     ) -> str:
-        """Execute a fixed program inside the guest via vmrun runProgramInGuest (never a shell)."""
+        """Execute a fixed program inside the guest via vmrun runProgramInGuest (never a shell).
+
+        ``interactive`` runs the program in the guest's console session and foregrounds its
+        window. That is required for a sample that raises a UAC prompt: without it the program
+        runs in a non-interactive session where the prompt can never be shown or approved.
+        ``active_window=False`` keeps the console session but does not steal focus, which is used
+        for the fixed window probe.
+        """
         cmd: list[str] = ["runProgramInGuest", self._s.win_vmx_path]
         if no_wait:
             cmd.append("-noWait")
+        if interactive:
+            cmd.append("-interactive")
+            if active_window:
+                cmd.append("-activeWindow")
         cmd.append(program)
         cmd.extend(args)
         return await self._vmrun(
@@ -560,20 +635,47 @@ class VmwareController:
         script_path: str,
         *args: str,
         no_wait: bool = False,
+        interactive: bool = False,
+        active_window: bool = True,
+        hidden: bool = False,
         timeout: float | None = None,
     ) -> str:
         """Run a fixed, reviewed PowerShell script inside the guest with explicit argument list."""
+        program_args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"]
+        if hidden:
+            program_args.extend(["-WindowStyle", "Hidden"])
+        program_args.extend(["-File", script_path, *args])
         return await self.run_guest_program(
+            _POWERSHELL_EXE,
+            *program_args,
+            no_wait=no_wait,
+            interactive=interactive,
+            active_window=active_window,
+            timeout=timeout,
+        )
+
+    async def probe_guest_window(self, pid: int, report_path: str) -> None:
+        """Write a fixed guest-side report for one launched PID's interactive window.
+
+        The probe runs in the guest console session so a window created there is visible to it.
+        It does not activate the window, click anything, or answer a UAC prompt; it only reports
+        whether the process exists and has a top-level window.
+        """
+        await self.run_guest_program(
             _POWERSHELL_EXE,
             "-NoProfile",
             "-NonInteractive",
             "-ExecutionPolicy",
             "Bypass",
-            "-File",
-            script_path,
-            *args,
-            no_wait=no_wait,
-            timeout=timeout,
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            _WINDOW_PROBE_SCRIPT,
+            str(int(pid)),
+            report_path,
+            interactive=True,
+            active_window=False,
+            timeout=self._s.guest_script_timeout_seconds,
         )
 
     async def read_guest_json(self, guest_path: str, max_bytes: int = 1024 * 1024) -> dict[str, Any]:

@@ -16,21 +16,26 @@ export default function StopVmButton({
   analysisId,
   label = 'Stop VM',
   busyLabel = 'Stopping VM…',
+  acceptedLabel = 'Stop requested',
   successText = 'VM stopped.',
   title = 'Power off the analysis VM (also clears a quarantine)',
 }) {
   const [stopping, setStopping] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [failed, setFailed] = useState(false);
 
   const stopVm = async () => {
+    if (stopping || accepted) return;
     setStopping(true);
     setFeedback(null);
     setFailed(false);
     try {
       const result = await analysesApi.stopVm(analysisId);
+      setAccepted(true);
       setFeedback(result.status === 'stopped' ? successText : 'VM was already stopped.');
     } catch (error) {
+      setAccepted(false);
       setFailed(true);
       setFeedback(error.message || 'Could not stop the VM.');
     } finally {
@@ -43,12 +48,16 @@ export default function StopVmButton({
       <button
         type="button"
         onClick={stopVm}
-        disabled={stopping}
+        disabled={stopping || accepted}
         title={title}
         className="inline-flex items-center gap-2 rounded-lg border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:cursor-wait disabled:opacity-60"
       >
-        {stopping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />}
-        {stopping ? busyLabel : label}
+        {stopping || accepted ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Power className="h-3.5 w-3.5" />
+        )}
+        {stopping ? busyLabel : accepted ? acceptedLabel : label}
       </button>
       {feedback ? (
         <span role={failed ? 'alert' : 'status'} className={`text-xs ${failed ? 'text-rose-300' : 'text-emerald-300'}`}>

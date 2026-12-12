@@ -47,85 +47,112 @@ function Ensure-ParentDir {
     }
 }
 
-$svcName = Assert-SysmonReady
+function ConvertTo-SysmonRecord {
+    # Convert one Sysmon event XML element to the flat JSONL record the backend expects.
+    # Sysmon stores each field as <Data Name="...">value</Data>. An empty value (for example
+    # RuleName) has no text node, so reading the '#text' property throws under
+    # Set-StrictMode -Version Latest. InnerText returns an empty string for both empty and
+    # non-empty Data elements. The XPath is namespace-agnostic and also tolerates an event
+    # without EventData.
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [System.Xml.XmlElement]$Event,
 
-if ($Mode -eq "Check") {
-    Ensure-ParentDir $OutputPath
-    Ensure-ParentDir $StatePath
-    $null = Get-WinEvent -LogName $SysmonLog -MaxEvents 1 -ErrorAction SilentlyContinue
-    Write-Output "OK:$svcName"
-    exit 0
-}
+        [Parameter(Mandatory = $true)]
+        [int]$EventId,
 
-if ($Mode -eq "Start") {
-    Ensure-ParentDir $StatePath
-    Ensure-ParentDir $OutputPath
-    if (Test-Path -LiteralPath $OutputPath) {
-        Remove-Item -LiteralPath $OutputPath -Force
+        [AllowNull()]
+        [Nullable[datetime]]$TimeCreated
+    )
+
+    $record = [ordered]@{
+        EventID = $EventId
     }
-    # Subtract 2 seconds so events fired immediately around launch are not missed by clock rounding.
-    $sinceUtc = (Get-Date).ToUniversalTime().AddSeconds(-2)
-    $state = @{
-        since_utc = $sinceUtc.ToString("o")
-        sysmon_service = $svcName
-        started_at_utc = (Get-Date).ToUniversalTime().ToString("o")
-    }
-    $state | ConvertTo-Json | Set-Content -LiteralPath $StatePath -Encoding UTF8
-    Write-Output "STARTED:$($sinceUtc.ToString('o'))"
-    exit 0
-}
 
-if ($Mode -eq "Export") {
-    Ensure-ParentDir $OutputPath
-    $sinceUtc = (Get-Date).ToUniversalTime().AddMinutes(-15)
-    if (Test-Path -LiteralPath $StatePath -PathType Leaf) {
-        $state = Get-Content -LiteralPath $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($state.since_utc) {
-            $sinceUtc = [DateTime]::Parse($state.since_utc).ToUniversalTime()
+    foreach ($field in $Event.SelectNodes("*[local-name()='EventData']/*[local-name()='Data']")) {
+        $name = [string]$field.GetAttribute("Name")
+        if ($name) {
+            $record[$name] = [string]$field.InnerText
         }
     }
 
-    $events = @()
-    try {
-        $events = @(Get-WinEvent -FilterHashtable @{
-            LogName = $SysmonLog
-            StartTime = $sinceUtc.ToLocalTime()
-        } -Oldest -MaxEvents $MaxEvents -ErrorAction Stop)
-    } catch {
-        # Get-WinEvent throws "No events were found" when the query matches zero records.
-        if ($_.Exception.Message -notmatch "No events were found") {
-            throw
+    if (-not $record.Contains("UtcTime") -and $TimeCreated.HasValue) {
+        $record["UtcTime"] = $TimeCreated.Value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff")
+    }
+    return $record
+}
+
+# Dot-sourcing is used by the regression test to load ConvertTo-SysmonRecord without touching
+# the live event log. Normal invocation still runs the requested mode.
+if ($MyInvocation.InvocationName -ne ".") {
+    $svcName = Assert-SysmonReady
+
+    if ($Mode -eq "Check") {
+        Ensure-ParentDir $OutputPath
+        Ensure-ParentDir $StatePath
+        $null = Get-WinEvent -LogName $SysmonLog -MaxEvents 1 -ErrorAction SilentlyContinue
+        Write-Output "OK:$svcName"
+        exit 0
+    }
+
+    if ($Mode -eq "Start") {
+        Ensure-ParentDir $StatePath
+        Ensure-ParentDir $OutputPath
+        if (Test-Path -LiteralPath $OutputPath) {
+            Remove-Item -LiteralPath $OutputPath -Force
         }
+        # Subtract 2 seconds so events fired immediately around launch are not missed by clock rounding.
+        $sinceUtc = (Get-Date).ToUniversalTime().AddSeconds(-2)
+        $state = @{
+            since_utc = $sinceUtc.ToString("o")
+            sysmon_service = $svcName
+            started_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+        }
+        $state | ConvertTo-Json | Set-Content -LiteralPath $StatePath -Encoding UTF8
+        Write-Output "STARTED:$($sinceUtc.ToString('o'))"
+        exit 0
+    }
+
+    if ($Mode -eq "Export") {
+        Ensure-ParentDir $OutputPath
+        $sinceUtc = (Get-Date).ToUniversalTime().AddMinutes(-15)
+        if (Test-Path -LiteralPath $StatePath -PathType Leaf) {
+            $state = Get-Content -LiteralPath $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($state.since_utc) {
+                $sinceUtc = [DateTime]::Parse($state.since_utc).ToUniversalTime()
+            }
+        }
+
         $events = @()
-    }
-
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    $writer = New-Object System.IO.StreamWriter($OutputPath, $false, $utf8NoBom)
-    $written = 0
-    try {
-        foreach ($ev in $events) {
-            [xml]$xml = $ev.ToXml()
-            $record = [ordered]@{
-                EventID = [int]$ev.Id
+        try {
+            $events = @(Get-WinEvent -FilterHashtable @{
+                LogName = $SysmonLog
+                StartTime = $sinceUtc.ToLocalTime()
+            } -Oldest -MaxEvents $MaxEvents -ErrorAction Stop)
+        } catch {
+            # Get-WinEvent throws "No events were found" when the query matches zero records.
+            if ($_.Exception.Message -notmatch "No events were found") {
+                throw
             }
-            if ($xml.Event.EventData -and $xml.Event.EventData.Data) {
-                foreach ($field in $xml.Event.EventData.Data) {
-                    $name = [string]$field.Name
-                    if ($name) {
-                        $record[$name] = [string]$field.'#text'
-                    }
-                }
-            }
-            if (-not $record.Contains("UtcTime") -and $ev.TimeCreated) {
-                $record["UtcTime"] = $ev.TimeCreated.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss.fff")
-            }
-            $line = ($record | ConvertTo-Json -Compress -Depth 4)
-            $writer.WriteLine($line)
-            $written++
+            $events = @()
         }
-    } finally {
-        $writer.Dispose()
+
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $writer = New-Object System.IO.StreamWriter($OutputPath, $false, $utf8NoBom)
+        $written = 0
+        try {
+            foreach ($ev in $events) {
+                [xml]$doc = $ev.ToXml()
+                $record = ConvertTo-SysmonRecord -Event $doc.DocumentElement -EventId ([int]$ev.Id) -TimeCreated $ev.TimeCreated
+                $line = ($record | ConvertTo-Json -Compress -Depth 4)
+                $writer.WriteLine($line)
+                $written++
+            }
+        } finally {
+            $writer.Dispose()
+        }
+        Write-Output "EXPORTED:$written"
+        exit 0
     }
-    Write-Output "EXPORTED:$written"
-    exit 0
 }

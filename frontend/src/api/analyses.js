@@ -8,8 +8,9 @@
  *    0 to 100. An AbortSignal cancels the upload. It sends the session cookie and fails with
  *    the same ApiError shape as every other call.
  *  - get(id): GET /api/analyses/{id}, the run with its status, stage and results.
- *  - continueVm(id): POST /api/analyses/{id}/continue-vm, ending the manual inspection window
- *    early and advancing to the next stage (preflight/execution when enabled, else cleanup).
+ *  - continueVm(id): POST /api/analyses/{id}/continue-vm, legacy alias for finishVm
+ *  - finishVm(id): POST /api/analyses/{id}/finish-vm, ending the post-execution manual
+ *    inspection window and advancing to final telemetry and cleanup.
  *  - stopVm(id): POST /api/analyses/{id}/stop-vm, ending the window/execution and cleaning up.
  *  - report(id): GET /api/analyses/{id}/report.
  *  - list(limit = 50): GET /api/analyses?limit=N.
@@ -65,6 +66,8 @@ export const analysesApi = {
   get: (id) => request(`/api/analyses/${encodeURIComponent(id)}`),
   continueVm: (id) =>
     request(`/api/analyses/${encodeURIComponent(id)}/continue-vm`, { method: 'POST' }),
+  finishVm: (id) =>
+    request(`/api/analyses/${encodeURIComponent(id)}/finish-vm`, { method: 'POST' }),
   stopVm: (id) => request(`/api/analyses/${encodeURIComponent(id)}/stop-vm`, { method: 'POST' }),
   report: (id) => request(`/api/analyses/${encodeURIComponent(id)}/report`),
   generateReport: (id) => request(`/api/analyses/${encodeURIComponent(id)}/report`, { method: 'POST' }),

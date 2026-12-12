@@ -176,28 +176,30 @@ class VmwareSettings(_Group):
     vmrun_path: str = ""  # vmrun / vmrun.exe from VMware Workstation
     win_vmx_path: str = ""  # the Windows VM's .vmx file
     win_snapshot: str = ""  # name of the clean snapshot the VM is restored to before every run
-    guest_user: str = ""  # a low-privilege account inside the guest
+    guest_user: str = ""  # the dedicated guest account SENTINEL launches the sample as
     guest_password: SecretStr = SecretStr("")
+    # The account's configured role. The preflight verifies account membership in the local
+    # Administrators group, not just the filtered UAC token of the launcher process.
+    guest_privilege: Literal["standard", "administrator"] | None = None
     guest_sample_dir: str = ""  # folder inside the guest for the sample; empty = the guest user's Desktop
     start_mode: Literal["gui", "nogui"] = "gui"  # gui shows the VM window on the host
     command_timeout_seconds: int = Field(default=180, gt=0)  # one vmrun command (revert, start, copy)
     tools_timeout_seconds: int = Field(default=180, gt=0)  # waiting for VMware Tools after power-on
-    # After the sample is staged and verified, leave the VM running this long for manual
-    # inspection. In both modes the sample is available but has not been executed yet. The
-    # operator can finish early and continue, stop and clean up, or let the window expire.
+    # The single manual inspection window. It opens only after the automated execution and its
+    # bounded observation have finished, and it keeps the VM running so the operator can inspect
+    # the guest. Expiry, "finish inspection" and "stop analysis" all lead to telemetry + cleanup.
     inspection_seconds: int = Field(default=600, gt=0)
     # Controlled automatic sample execution inside the isolated Windows guest.
     # MUST stay False until real-VM network isolation, guest tooling, and cleanup/recovery
     # have been verified with concrete evidence.
     execution_enabled: bool = False
-    # When execution is enabled, the staged sample waits in the manual inspection window. At
-    # expiry it is executed only when this is explicitly true; otherwise it is removed and the
-    # VM is powered off without running. The "finish inspection and continue" action always
-    # proceeds to the fail-closed preflight and then execution.
-    auto_execute_after_inspection: bool = False
-    # Optional second inspection window after controlled execution and before cleanup.
-    post_execution_inspection_seconds: int = Field(default=0, ge=0)
     guest_script_timeout_seconds: int = Field(default=60, gt=0)
+    # How long the host waits for an explicit guest UAC approval before treating the elevation
+    # prompt as timed out, terminating the pending launcher, and cleaning up.
+    uac_timeout_seconds: int = Field(default=60, gt=0)
+    # After a confirmed launch, how long to wait for the sample's interactive application window
+    # to become available before reporting that it never appeared and cleaning up safely.
+    window_timeout_seconds: int = Field(default=60, gt=0)
     process_poll_seconds: int = Field(default=3, gt=0)
     guest_tools_dir: str = "C:\\Sentinel"
     guest_preflight_script: str = ""
@@ -207,6 +209,8 @@ class VmwareSettings(_Group):
     expected_vm_name: str = ""
     expected_vm_uuid: str = ""
     require_powered_off_snapshot: bool = True
+    # Legacy switch kept so existing .env files still parse. When VMWARE_GUEST_PRIVILEGE is set
+    # it wins; otherwise True means "standard" and False means "administrator".
     require_non_admin_guest: bool = True
     host_isolation_probe_targets: str = ""
     # Optional guest event telemetry. The reviewed guest collector writes a Sysmon JSONL export
@@ -214,6 +218,13 @@ class VmwareSettings(_Group):
     guest_telemetry_path: str = ""
     telemetry_max_bytes: int = Field(default=32 * 1024 * 1024, gt=0)
     telemetry_max_events: int = Field(default=10_000, gt=0)
+
+    @property
+    def expected_guest_privilege(self) -> Literal["standard", "administrator"]:
+        """The configured guest role, resolved from the new setting or the legacy switch."""
+        if self.guest_privilege is not None:
+            return self.guest_privilege
+        return "standard" if self.require_non_admin_guest else "administrator"
 
     @field_validator("guest_telemetry_path", "expected_vm_name", "expected_vm_uuid", "host_isolation_probe_targets")
     @classmethod

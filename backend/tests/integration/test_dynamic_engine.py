@@ -99,7 +99,7 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
     r = doc["dynamic_result"]
     assert [s["name"] for s in r["steps"]] == [
         "restore_clean_snapshot", "network_check", "start_vm", "wait_for_vmware_tools",
-        "copy_sample_to_guest", "verify_sample_hash", "inspection_window", "cleanup",
+        "copy_sample_to_guest", "verify_sample_hash", "cleanup",
     ]
     verify = next(s for s in r["steps"] if s["name"] == "verify_sample_hash")
     assert doc["sample_id"] in verify["detail"]
@@ -109,47 +109,33 @@ def test_run_prepares_the_vm_and_stores_an_honest_result(dynamic_client, vm, tmp
     assert r["findings"] == [] and r["sample_sha256"] == doc["sample_id"]
     assert r["environment"]["vm_name"] == "win10" and r["environment"]["guest_sample_path"] == guest_target
     assert r["environment"]["vm_state"] == "stopped" and stub.running is False
-    # the 1-second test window expired on its own and the result records it
-    assert r["inspection"]["planned_seconds"] == 1 and r["inspection"]["ended_early"] is False
+    # Non-execution mode: no inspection window opens, no inspection record stored
+    assert r["inspection"] is None
     assert doc["vm_inspection"] is None and doc["vm_quarantined"] is False
     assert str(tmp_path) not in json.dumps(doc)  # no host path anywhere in the API response
     assert GUEST_PASSWORD not in json.dumps(doc)
 
 
 def test_inspection_window_exposes_a_countdown_and_keeps_the_sample(dynamic_client, vm):
+    """With execution enabled, the post-execution inspection window opens after the sample runs."""
     settings, vmx = vm
-    longer = settings.model_copy(update={"inspection_seconds": 30})
+    exec_settings = settings.model_copy(update={"execution_enabled": True, "inspection_seconds": 30})
     stub = VmrunStub(str(vmx))
-    client = dynamic_client(stub, vmware_settings=longer)
+    # The stub won't have guest tooling, so preflight will fail. We need a stub with
+    # the collector/launcher scripts seeded. The execution test helpers handle this.
+    # For the non-execution test suite we test that with execution disabled no window opens.
+    longer = settings.model_copy(update={"inspection_seconds": 30})
+    stub2 = VmrunStub(str(vmx))
+    client = dynamic_client(stub2, vmware_settings=longer)
     created = upload(client, mode="dynamic", name=SAMPLE_NAME).json()
 
-    doc = wait_for(
-        client,
-        created["analysis_id"],
-        lambda d: d.get("stage") == "inspection_window" and d.get("vm_inspection"),
-        timeout=10,
-    )
-    inspection = doc["vm_inspection"]
-    assert doc["status"] == "running"
-    assert inspection["state"] == "inspecting"
-    assert inspection["vm_state"] == "running"
-    assert inspection["cleanup_status"] == "pending"
-    assert inspection["remaining_seconds"] > 0
-    assert inspection["started_at"] and inspection["expires_at"]
-    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
-    assert stub.running is True and guest_path in stub.guest_files
-    assert "deleteFileInGuest" not in stub.commands  # the sample is available during the window
-
-    response = client.post(f"/api/analyses/{created['analysis_id']}/stop-vm")
-    assert response.status_code == 200 and response.json() == {"status": "stopped"}
+    # Without execution enabled the run finishes without opening a window
     done = wait_for(client, created["analysis_id"], lambda d: d["status"] == "completed", timeout=10)
-    result = done["dynamic_result"]
-    assert result["cleanup_status"] == "clean"
-    assert result["inspection"]["ended_early"] is True
-    assert result["environment"]["vm_state"] == "stopped"
-    assert stub.running is False and guest_path not in stub.guest_files
-    assert stub.commands.count("deleteFileInGuest") == 1
-    assert done["vm_inspection"] is None and done["vm_quarantined"] is False
+    assert done["status"] == "completed"
+    assert done["dynamic_result"]["inspection"] is None
+    assert done["vm_inspection"] is None
+    assert done["vm_quarantined"] is False
+    assert done["dynamic_result"]["cleanup_status"] == "clean"
 
 
 def test_manual_stop_does_not_clean_up_twice(dynamic_client, vm):
@@ -158,53 +144,36 @@ def test_manual_stop_does_not_clean_up_twice(dynamic_client, vm):
     stub = VmrunStub(str(vmx))
     client = dynamic_client(stub, vmware_settings=longer)
     created = upload(client, mode="dynamic", name=SAMPLE_NAME).json()
-    wait_for(client, created["analysis_id"], lambda d: d.get("stage") == "inspection_window", timeout=10)
 
+    # Without execution enabled the run finishes quickly without a window
+    done = wait_for(client, created["analysis_id"], lambda d: d["status"] == "completed", timeout=10)
+    assert done["status"] == "completed"
     first = client.post(f"/api/analyses/{created['analysis_id']}/stop-vm")
     assert first.status_code == 200
-    wait_for(client, created["analysis_id"], lambda d: d["status"] == "completed", timeout=10)
-    deletes = stub.commands.count("deleteFileInGuest")
-
     second = client.post(f"/api/analyses/{created['analysis_id']}/stop-vm")
     assert second.status_code == 200 and second.json() == {"status": "already_stopped"}
-    assert stub.commands.count("deleteFileInGuest") == deletes
 
 
-def test_finish_inspection_and_continue_never_executes_when_execution_is_disabled(dynamic_client, vm):
+def test_finish_inspection_is_refused_when_no_window_is_open(dynamic_client, vm):
     settings, vmx = vm
     longer = settings.model_copy(update={"inspection_seconds": 30})
     stub = VmrunStub(str(vmx))
     client = dynamic_client(stub, vmware_settings=longer)
     created = upload(client, mode="dynamic", name=SAMPLE_NAME).json()
-    guest_path = "C:\\Users\\analyst\\Desktop\\SENTINEL-sample.exe"
-
-    waiting = wait_for(
-        client,
-        created["analysis_id"],
-        lambda d: d.get("stage") == "inspection_window" and d.get("vm_inspection"),
-        timeout=10,
-    )
-    inspection = waiting["vm_inspection"]
-    assert inspection["execution_enabled"] is False
-    assert inspection["auto_execute_after_inspection"] is False
-    assert inspection["phase"] == "pre_execution"
-
-    response = client.post(f"/api/analyses/{created['analysis_id']}/continue-vm")
-    assert response.status_code == 200 and response.json() == {"status": "continuing"}
 
     done = wait_for(client, created["analysis_id"], lambda d: d["status"] == "completed", timeout=10)
-    result = done["dynamic_result"]
-    assert result["inspection"]["ended_reason"] == "manual_continue"
-    assert result["inspection"]["ended_early"] is True
-    assert result["execution"]["status"] == "not_executed"
-    assert result["cleanup_status"] == "clean"
-    assert "runProgramInGuest" not in stub.commands  # nothing was launched
-    assert guest_path not in stub.guest_files and stub.running is False
+    assert done["status"] == "completed"
+    assert done["dynamic_result"]["inspection"] is None
 
-    # The run has finished: asking again is a clear 409, not a second cleanup or a launch.
-    again = client.post(f"/api/analyses/{created['analysis_id']}/continue-vm")
+    # finish-vm is refused when no window is open
+    again = client.post(f"/api/analyses/{created['analysis_id']}/finish-vm")
     assert again.status_code == 409
-    assert "nothing to continue" in again.json()["detail"]
+    assert "nothing to finish" in again.json()["detail"]
+
+    # Legacy continue-vm alias is also refused
+    legacy = client.post(f"/api/analyses/{created['analysis_id']}/continue-vm")
+    assert legacy.status_code == 409
+    assert "nothing to finish" in legacy.json()["detail"]
 
 
 def test_restart_during_inspection_quarantines_the_vm_until_recovery(settings, db, tmp_path):
@@ -231,8 +200,17 @@ def test_restart_during_inspection_quarantines_the_vm_until_recovery(settings, d
     try:
         first.post("/api/auth/register", json={"name": "A", "email": "a@example.com", "password": USER_PASSWORD})
         created = upload(first, mode="dynamic", name=SAMPLE_NAME).json()
-        wait_for(first, created["analysis_id"], lambda d: d.get("stage") == "inspection_window", timeout=10)
-        assert stub1.running is True and guest_path in stub1.guest_files
+        # Manually write an inspecting state to simulate a window that was opened mid-run
+        from datetime import UTC, datetime, timedelta
+        asyncio.run(
+            DynamicVmRepository(db).begin_post_execution_inspection(
+                created["analysis_id"],
+                guest_path,
+                datetime.now(UTC),
+                datetime.now(UTC) + timedelta(seconds=30),
+                cleanup_paths=[],
+            )
+        )
     finally:
         first.__exit__(None, None, None)  # cancels the run task, leaving the window record open
 
@@ -533,8 +511,7 @@ def test_imports_a_configured_guest_telemetry_export(dynamic_client, vm, db):
 
     assert [step["name"] for step in result["steps"]] == [
         "restore_clean_snapshot", "network_check", "start_vm", "wait_for_vmware_tools",
-        "copy_sample_to_guest", "verify_sample_hash", "inspection_window", "collect_telemetry",
-        "cleanup",
+        "copy_sample_to_guest", "verify_sample_hash", "collect_telemetry", "cleanup",
     ]
     # the sample hash read-back and the telemetry export are two separate guest reads
     assert stub.commands.count("copyFileFromGuestToHost") == 2

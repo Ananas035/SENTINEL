@@ -242,11 +242,14 @@ export const STAGE_LABELS = {
   starting_vm: 'Starting virtual machine',
   waiting_for_tools: 'Waiting for VMware Tools',
   staging_sample: 'Staging sample in guest',
+  verifying_hash: 'Verifying sample hash',
   execution_preflight: 'Running safety preflight',
   starting_collector: 'Starting guest collector',
   executing_sample: 'Executing sample in guest',
-  collecting_telemetry: 'Collecting guest telemetry',
+  awaiting_app_window: 'Waiting for the application window',
+  observing_execution: 'Observing automated execution',
   inspection_window: 'Manual inspection window',
+  collecting_telemetry: 'Collecting guest telemetry',
   cleaning_up: 'Cleaning up sandbox',
   dynamic_complete: 'Dynamic run complete',
   reporting: 'Generating report',
@@ -260,49 +263,45 @@ export function stageLabel(stage) {
 }
 
 const DYNAMIC_STEPS = [
-  'dynamic_analysis',
   'vm_prepare',
   'reverting_snapshot',
   'starting_vm',
   'waiting_for_tools',
   'staging_sample',
+  'verifying_hash',
+  'execution_preflight',
+  'starting_collector',
+  'executing_sample',
+  'awaiting_app_window',
   'inspection_window',
+  'collecting_telemetry',
   'cleaning_up',
   'dynamic_complete',
 ];
 
-const DYNAMIC_EXECUTION_STEPS = [
-  'dynamic_analysis',
+const DYNAMIC_NO_EXECUTION_STEPS = [
   'vm_prepare',
   'reverting_snapshot',
   'starting_vm',
   'waiting_for_tools',
   'staging_sample',
-  'inspection_window',
-  'execution_preflight',
-  'starting_collector',
-  'executing_sample',
-  'collecting_telemetry',
+  'verifying_hash',
   'cleaning_up',
   'dynamic_complete',
 ];
 
 const STATIC_STEPS = ['static_analysis', 'static_complete'];
 
-export function stepsForMode(mode, analysis = null) {
+export function stepsForMode(mode, { executionEnabled = true } = {}) {
+  if (mode === 'dynamic') {
+    // The full execution timeline is shown from the first render, so the UI never grows or
+    // reorders a shorter pre-execution list into the execution one. Only a deployment with
+    // execution disabled server-side gets the shorter staging-only timeline.
+    const steps = executionEnabled === false ? DYNAMIC_NO_EXECUTION_STEPS : DYNAMIC_STEPS;
+    return ['queued', ...steps, 'completed'];
+  }
   const steps = ['queued', 'starting'];
   if (mode === 'static') steps.push(...STATIC_STEPS);
-  if (mode === 'dynamic') {
-    const isExecFlow = Boolean(
-      analysis?.vm_execution ||
-        analysis?.vm_inspection?.execution_enabled ||
-        ['execution_preflight', 'starting_collector', 'executing_sample', 'collecting_telemetry'].includes(
-          analysis?.stage,
-        ),
-    );
-    steps.push(...(isExecFlow ? DYNAMIC_EXECUTION_STEPS : DYNAMIC_STEPS), 'completed');
-    return steps;
-  }
   steps.push('reporting', 'completed');
   return steps;
 }

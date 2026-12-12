@@ -21,7 +21,13 @@ param(
 
     [string]$ExpectedSysmonSha256 = "",
 
-    [string]$InstallDir = "C:\Sentinel"
+    [string]$InstallDir = "C:\Sentinel",
+
+    # The role the backend is configured to verify (VMWARE_GUEST_PRIVILEGE). UAC stays enabled
+    # in both modes; administrator mode means the account is a member of the local
+    # Administrators group and will receive a normal consent prompt for elevating samples.
+    [ValidateSet("standard", "administrator")]
+    [string]$GuestPrivilege = "standard"
 )
 
 Set-StrictMode -Version Latest
@@ -63,19 +69,76 @@ foreach ($dir in @($InstallDir, $collectorDst, $runDst, $telemetryDst)) {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 
+# An earlier run may have locked the collector down for this same account (administrator role),
+# so restore temporary write access before refreshing the reviewed files. The final ACL below
+# removes it again.
+icacls $collectorDst /grant "Administrators:(OI)(CI)F" | Out-Null
+
 Copy-Item -LiteralPath $configSrc -Destination (Join-Path $InstallDir "sysmon-config.xml") -Force
 Copy-Item -LiteralPath (Join-Path $collectorSrc "preflight-check.ps1") -Destination (Join-Path $collectorDst "preflight-check.ps1") -Force
 Copy-Item -LiteralPath (Join-Path $collectorSrc "export-sysmon.ps1") -Destination (Join-Path $collectorDst "export-sysmon.ps1") -Force
 Copy-Item -LiteralPath (Join-Path $collectorSrc "launch-sample.ps1") -Destination (Join-Path $collectorDst "launch-sample.ps1") -Force
+
+# The backend pins these exact bytes in tools-manifest.json and blocks execution on any
+# mismatch, so verify the copies now instead of discovering the problem at the next preflight.
+# This catches a transfer that rewrote line endings (clipboard, shared folder, or a host
+# checkout with core.autocrlf=true) and a manifest that is stale relative to the reviewed files.
+$manifestPath = Join-Path $scriptRoot "tools-manifest.json"
+if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $installedScripts = [ordered]@{
+        "sysmon-config.xml"   = Join-Path $InstallDir "sysmon-config.xml"
+        "preflight-check.ps1" = Join-Path $collectorDst "preflight-check.ps1"
+        "export-sysmon.ps1"   = Join-Path $collectorDst "export-sysmon.ps1"
+        "launch-sample.ps1"   = Join-Path $collectorDst "launch-sample.ps1"
+    }
+    foreach ($name in $installedScripts.Keys) {
+        $entry = $manifest.reviewed_scripts.$name
+        if ($null -eq $entry -or -not $entry.sha256) {
+            throw "tools-manifest.json has no pinned SHA-256 for '$name'; refusing to install unverified tooling."
+        }
+        $expected = $entry.sha256.Trim().ToLowerInvariant()
+        $actual = (Get-FileHash -LiteralPath $installedScripts[$name] -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $expected) {
+            throw "Installed '$name' SHA-256 $actual does not match tools-manifest.json ($expected). The copy changed the bytes (line endings?) or the manifest is stale; re-sync the reviewed files and retry."
+        }
+        Write-Host "  verified $name $actual"
+    }
+} else {
+    Write-Warning "tools-manifest.json was not found next to the installer, so the copied file hashes were not verified. The backend will still refuse to run if they do not match."
+}
 
 # Lock down InstallDir and collector scripts so GuestUser can read/execute but NOT modify them.
 icacls $InstallDir /inheritance:r /grant "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" "${GuestUser}:(OI)(CI)RX" | Out-Null
 icacls $runDst /grant "${GuestUser}:(OI)(CI)M" | Out-Null
 icacls $telemetryDst /grant "${GuestUser}:(OI)(CI)M" | Out-Null
 
-# Grant low-privilege GuestUser read access to Sysmon operational log via Event Log Readers.
+if ($GuestPrivilege -eq "administrator") {
+    # Administrators membership would otherwise grant the guest account write access through the
+    # inherited ACE on the collector folder. Keep the reviewed scripts read-only for that account
+    # too, so it can write only to run/ and telemetry/ while SYSTEM retains full control.
+    icacls $collectorDst /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "${GuestUser}:(OI)(CI)RX" /remove:g "Administrators" | Out-Null
+}
+
+# UAC must stay enabled in both configured roles. Never disable it or pre-approve elevation.
+$enableLua = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" -Name "EnableLUA" -ErrorAction Stop).EnableLUA
+if ([int]$enableLua -ne 1) {
+    throw "UAC (EnableLUA) is disabled. Re-enable UAC before configuring the SENTINEL guest."
+}
+
 $localUser = Get-LocalUser -Name $GuestUser -ErrorAction Stop
 if ($localUser) {
+    if ($GuestPrivilege -eq "administrator") {
+        try {
+            Add-LocalGroupMember -Group "Administrators" -Member $GuestUser -ErrorAction Stop
+        } catch {
+            if ($_.Exception.Message -notmatch "already a member") {
+                throw
+            }
+        }
+    }
+    # Event Log Readers is harmless for an administrator and keeps the collector working for a
+    # standard account.
     try {
         Add-LocalGroupMember -Group "Event Log Readers" -Member $GuestUser -ErrorAction Stop
     } catch {
@@ -99,5 +162,5 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "SENTINEL guest tools installed."
 Write-Host "  Sysmon SHA-256: $sysmonHash"
 Write-Host "  InstallDir:     $InstallDir"
-Write-Host "  GuestUser:      $GuestUser (Event Log Readers)"
-Write-Host "Next: reboot/log in once as '$GuestUser' to verify Event Log Readers group membership, then power off the VM completely and take snapshot VMWARE_WIN_SNAPSHOT."
+Write-Host "  GuestUser:      $GuestUser (configured role: $GuestPrivilege; UAC enabled)"
+Write-Host "Next: reboot/log in once as '$GuestUser' to verify its group membership, then power off the VM completely and take snapshot VMWARE_WIN_SNAPSHOT."

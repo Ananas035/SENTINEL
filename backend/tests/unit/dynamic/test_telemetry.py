@@ -236,3 +236,38 @@ def test_absent_categories_are_reported_as_gaps():
     _, gaps = telemetry.coverage_entries(bundle.summary, sample_executed=False)
     names = {gap["name"] for gap in gaps}
     assert {"network_events", "dns_events", "file_events", "registry_events"} <= names
+
+
+# ----------------------------------------------------------------------- phase attribution
+def test_events_are_attributed_to_the_import_phase_not_all_to_the_sample():
+    bundle = telemetry.process_telemetry(
+        _sample_export(), source="s", max_events=100, phase=telemetry.PHASE_AUTOMATED
+    )
+    assert bundle.summary["phases"] == {telemetry.PHASE_AUTOMATED: 7}
+    assert "temporal import windows" in (bundle.summary["phase_note"] or "")
+
+
+def test_final_export_keeps_previously_imported_events_in_the_automated_phase():
+    initial = telemetry.parse_export(
+        _sample_export(), max_events=100, phase=telemetry.PHASE_AUTOMATED
+    )
+    automated_keys = {event["event_key"] for event in initial.events}
+    # The final (cumulative) export contains the same events plus new post-inspection activity.
+    extra = _line(EventID=1, UtcTime="2026-01-01 10:01:00.000", ProcessGuid="{MANUAL}", ProcessId=200, Image="C:\\manual.exe")
+    final = telemetry.process_telemetry(
+        _sample_export() + "\n" + extra,
+        source="s",
+        max_events=200,
+        phase=telemetry.PHASE_POST_INSPECTION,
+        automated_keys=automated_keys,
+    )
+    assert final.summary["phases"] == {
+        telemetry.PHASE_AUTOMATED: 7,
+        telemetry.PHASE_POST_INSPECTION: 1,
+    }
+
+
+def test_events_without_a_phase_are_reported_as_unclassified():
+    bundle = telemetry.process_telemetry(_sample_export(), source="s", max_events=100)
+    assert bundle.summary["phases"] == {telemetry.PHASE_UNCLASSIFIED: 7}
+    assert bundle.summary["phase_note"] is None

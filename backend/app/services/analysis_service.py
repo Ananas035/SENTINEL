@@ -184,8 +184,10 @@ class AnalysisService:
         if state.get("state") == "quarantined":
             return None, None, True
         if state.get("analysis_id") != analysis_id or state.get("state") not in {
-            "inspecting",
             "executing",
+            "observing",
+            "inspecting",
+            "collecting",
             "cleaning",
         }:
             return None, None, False
@@ -197,8 +199,20 @@ class AnalysisService:
                 expires = expires.replace(tzinfo=UTC)
             return max(0, int((expires - datetime.now(UTC)).total_seconds()))
 
-        if state.get("state") == "executing" or (
-            state.get("state") == "cleaning" and state.get("execution_started_at") is not None
+        process_fields = {
+            "process_state": state.get("execution_process_state"),
+            "termination_attempted": state.get("execution_termination_attempted"),
+            "termination_confirmed": state.get("execution_termination_confirmed"),
+        }
+
+        # `cleaning` only stays an execution-phase summary for legacy runs that never opened a
+        # manual window. Once a window was opened, its persisted end fact is authoritative: the
+        # summary keeps the ended window (zero countdown) visible during cleanup instead of
+        # reviving a sample-execution countdown from `execution_expires_at`.
+        if state.get("state") in {"executing", "observing"} or (
+            state.get("state") == "cleaning"
+            and state.get("execution_started_at") is not None
+            and state.get("inspection_started_at") is None
         ):
             expires = state.get("execution_expires_at")
             return (
@@ -212,23 +226,27 @@ class AnalysisService:
                     "remaining_seconds": _remaining(expires),
                     "pid": state.get("execution_pid"),
                     "process_name": state.get("execution_process_name"),
+                    "execution_status": state.get("execution_status") or "launching",
+                    "process_running": state.get("execution_process_running"),
+                    **process_fields,
+                    "privilege_mode": state.get("execution_privilege_mode"),
+                    "uac_status": state.get("execution_uac_status"),
+                    "elevation_required": state.get("execution_elevation_required"),
+                    "account_is_admin": state.get("execution_account_is_admin"),
+                    "token_elevated": state.get("execution_token_elevated"),
+                    "window_state": state.get("execution_window_state"),
+                    "window_title": state.get("execution_window_title"),
+                    "window_checked_at": state.get("execution_window_checked_at"),
                 },
                 False,
             )
 
         expires = state.get("inspection_expires_at")
-        # The engine's settings decide what continue/expiry will do, so report those, not a
-        # second copy of the settings that could drift from the engine actually running.
-        execution_enabled = (
-            self._dynamic_engine.execution_enabled
-            if self._dynamic_engine is not None
-            else self._settings.vmware.execution_enabled
-        )
-        auto_execute = (
-            self._dynamic_engine.auto_execute_after_inspection
-            if self._dynamic_engine is not None
-            else self._settings.vmware.auto_execute_after_inspection
-        )
+        ended_at = state.get("inspection_ended_at")
+        # The window is only open while the persisted state says so and no end fact exists.
+        # Once finish/stop/expiry closes it, the countdown must report zero even while the final
+        # export/import is still running.
+        window_open = state.get("state") == "inspecting" and ended_at is None
         return (
             {
                 "state": state["state"],
@@ -236,11 +254,29 @@ class AnalysisService:
                 "cleanup_status": "pending",
                 "started_at": state.get("inspection_started_at"),
                 "expires_at": expires,
-                "remaining_seconds": _remaining(expires),
-                # The UI must be able to say truthfully what expiry/continue will do.
-                "phase": state.get("inspection_phase") or "pre_execution",
-                "execution_enabled": execution_enabled,
-                "auto_execute_after_inspection": auto_execute,
+                "ended_at": ended_at,
+                "ended_reason": state.get("inspection_end_reason"),
+                "window_open": window_open,
+                "remaining_seconds": _remaining(expires) if window_open else 0,
+                "phase": state.get("inspection_phase") or "post_execution",
+                # In the new flow the window is always post-execution, so the engine always
+                # has the context needed to clean up. The legacy fields are kept so old UI
+                # clients still render a consistent state.
+                "execution_enabled": False,
+                "auto_execute_after_inspection": False,
+                "execution_status": state.get("execution_status"),
+                "execution_pid": state.get("execution_pid"),
+                "execution_process_name": state.get("execution_process_name"),
+                "process_running": state.get("execution_process_running"),
+                **process_fields,
+                "privilege_mode": state.get("execution_privilege_mode"),
+                "uac_status": state.get("execution_uac_status"),
+                "elevation_required": state.get("execution_elevation_required"),
+                "account_is_admin": state.get("execution_account_is_admin"),
+                "token_elevated": state.get("execution_token_elevated"),
+                "window_state": state.get("execution_window_state"),
+                "window_title": state.get("execution_window_title"),
+                "window_checked_at": state.get("execution_window_checked_at"),
             },
             None,
             False,
@@ -287,7 +323,7 @@ class AnalysisService:
                 session_active = bool(
                     state
                     and state.get("analysis_id") == analysis_id
-                    and state.get("state") in {"inspecting", "executing", "cleaning"}
+                    and state.get("state") in {"executing", "observing", "inspecting", "cleaning"}
                 )
             if not session_active:
                 raise AppError(
@@ -307,14 +343,8 @@ class AnalysisService:
             raise AppError("vm_stop_failed", 502, error) from None
         return {"status": "stopped" if stopped else "already_stopped"}
 
-    async def continue_vm(self, analysis_id: str, owner_id: str) -> dict:
-        """End the manual inspection window and advance to the next dynamic stage.
-
-        This is the explicit operator action that may lead to execution when
-        VMWARE_EXECUTION_ENABLED is on; it still goes through the fail-closed preflight. It
-        never resumes a window left by a backend restart, and it never executes a sample when
-        execution is disabled.
-        """
+    async def finish_inspection(self, analysis_id: str, owner_id: str) -> dict:
+        """End the post-execution manual inspection window and advance to final telemetry and cleanup."""
         analysis = await self._analyses.get_for_owner(analysis_id, owner_id)
         if analysis is None:
             raise AppError("not_found", 404)
@@ -322,7 +352,7 @@ class AnalysisService:
             raise AppError("not_dynamic", 409, "Only a dynamic analysis uses the sandbox VM")
         if analysis["status"] not in {AnalysisStatus.QUEUED.value, AnalysisStatus.RUNNING.value}:
             raise AppError(
-                "analysis_not_running", 409, "The dynamic run has already finished; there is nothing to continue"
+                "analysis_not_running", 409, "The dynamic run has already finished; there is nothing to finish"
             )
         state = await self._vm_state.get() if self._vm_state is not None else None
         if not (
@@ -337,10 +367,14 @@ class AnalysisService:
             raise AppError("dynamic_not_available", 503, "The dynamic VM controller is not available")
 
         try:
-            await self._dynamic_engine.continue_vm()
+            await self._dynamic_engine.finish_inspection()
         except VmwareError as exc:
             error = str(exc)
             if error.startswith("dynamic_vm_busy:"):
                 raise AppError("vm_busy", 409, error) from None
-            raise AppError("vm_continue_unavailable", 409, error) from None
-        return {"status": "continuing"}
+            raise AppError("vm_finish_unavailable", 409, error) from None
+        return {"status": "finishing"}
+
+    async def continue_vm(self, analysis_id: str, owner_id: str) -> dict:
+        """Legacy alias kept for old UI clients. Delegates to finish_inspection."""
+        return await self.finish_inspection(analysis_id, owner_id)

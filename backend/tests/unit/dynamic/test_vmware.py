@@ -106,6 +106,10 @@ def test_manual_inspection_window_defaults_to_ten_minutes():
     assert VmwareSettings().inspection_seconds == 600
 
 
+def test_application_window_wait_defaults_to_sixty_seconds():
+    assert VmwareSettings().window_timeout_seconds == 60
+
+
 # ------------------------------------------------------------------------------ network check
 @pytest.mark.parametrize(
     "vmx_text, expected",
@@ -608,6 +612,24 @@ async def test_run_guest_powershell_passes_fixed_non_shell_argv(settings):
         "-ReportPath",
         r"C:\Sentinel\run\preflight.json",
     ]
+
+
+async def test_probe_guest_window_is_hidden_and_does_not_activate(settings):
+    vm, stub = make(settings)
+    await vm.probe_guest_window(4242, r"C:\Sentinel\run\window-state.json")
+    assert stub.commands == ["runProgramInGuest"]
+    call = stub.calls[0]
+    assert "-interactive" in call
+    assert "-activeWindow" not in call
+    assert "-WindowStyle" in call and "Hidden" in call
+    assert "-Command" in call
+    index = call.index("-Command")
+    script = call[index + 1]
+    assert "SentinelWindowProbe" in script
+    # The probe only reports facts; it must never terminate, click, or activate anything.
+    for forbidden in ("Stop-Process", "kill", "SendKeys", "SetForegroundWindow", "ShowWindow"):
+        assert forbidden not in script
+    assert call[index + 2 : index + 4] == ["4242", r"C:\Sentinel\run\window-state.json"]
 
 
 async def test_list_and_kill_guest_processes(settings):
